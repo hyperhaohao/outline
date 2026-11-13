@@ -1,0 +1,16 @@
+FROM outline-ruima:1.12.0-ruima.5
+ARG SOURCE_REVISION
+LABEL org.opencontainers.image.version="1.12.0-ruima.6" org.opencontainers.image.revision="${SOURCE_REVISION}"
+COPY --chown=1001:1001 source/build/server/routes/app.js /opt/outline/build/server/routes/app.js
+COPY --chown=1001:1001 source/build/server/routes/index.js /opt/outline/build/server/routes/index.js
+COPY --chown=1001:1001 source/build/app/manifest.webmanifest /opt/outline/build/app/manifest.webmanifest
+COPY --chown=1001:1001 source/package.json /opt/outline/package.json
+COPY --chown=1001:1001 source/build/package.json /opt/outline/build/package.json
+COPY --chown=1001:1001 source/public/images/favicon-16.png /opt/outline/public/images/favicon-16.png
+COPY --chown=1001:1001 source/public/images/favicon-32.png /opt/outline/public/images/favicon-32.png
+COPY --chown=1001:1001 source/public/images/icon-maskable-192.png /opt/outline/public/images/icon-maskable-192.png
+COPY --chown=1001:1001 source/public/images/icon-maskable-512.png /opt/outline/public/images/icon-maskable-512.png
+COPY --chown=1001:1001 source/public/images/icon-maskable-1024.png /opt/outline/public/images/icon-maskable-1024.png
+COPY --chown=1001:1001 source/public/images/favicon.ico /opt/outline/public/images/favicon.ico
+COPY --chown=1001:1001 source/public/images/ruima-favicon-32-v2.png /opt/outline/public/images/ruima-favicon-32-v2.png
+COPY --chown=1001:1001 source/public/images/ruima-logo-v2.png /opt/outline/public/images/ruima-logo-v2.png

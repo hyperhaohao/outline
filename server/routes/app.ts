@@ -96,10 +96,10 @@ export const renderApp = async (
 ) => {
   const {
     title = "瑞玛知识库",
-    description = "公司统一的权威的知识门户",
+    description = "瑞玛知识库 公司统一的权威的知识门户",
     canonical = "",
     content = "",
-    shortcutIcon = `${env.URL}/images/ruima-logo.png`,
+    shortcutIcon = `${env.URL}/images/ruima-favicon-32-v2.png`,
     allowIndexing = false,
   } = options;
 
@@ -143,15 +143,21 @@ export const renderApp = async (
     : "";
 
   let headTags = `
+    <meta name="application-name" content="瑞玛知识库" />
+    <meta name="apple-mobile-web-app-title" content="瑞玛知识库" />
+    <link rel="icon" type="image/png" sizes="32x32" href="${escape(`${env.URL}/images/ruima-favicon-32-v2.png`)}" />
+    <meta property="og:image:type" content="image/png" />
+    <meta property="og:image:width" content="512" />
+    <meta property="og:image:height" content="512" />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="瑞玛知识库" />
     <meta property="og:title" content="${escape(title)}" />
     <meta property="og:description" content="${escape(description)}" />
-    <meta property="og:image" content="${escape(`${env.URL}/images/ruima-logo.png`)}" />
+    <meta property="og:image" content="${escape(`${env.URL}/images/ruima-logo-v2.png`)}" />
     <meta name="twitter:card" content="summary" />
     <meta name="twitter:title" content="${escape(title)}" />
     <meta name="twitter:description" content="${escape(description)}" />
-    <meta name="twitter:image" content="${escape(`${env.URL}/images/ruima-logo.png`)}" />
+    <meta name="twitter:image" content="${escape(`${env.URL}/images/ruima-logo-v2.png`)}" />
     <meta name="robots" content="${allowIndexing ? "index, follow" : "noindex, nofollow"}" />
     <link rel="canonical" href="${escape(canonical)}" />
     ${alternateTag}
@@ -170,7 +176,7 @@ export const renderApp = async (
   } else {
     headTags += prefetchTags;
     headTags += `
-    <link rel="manifest" href="/static/manifest.webmanifest" />
+    <link rel="manifest" href="/static/manifest.webmanifest?v=ruima6" />
     <link
       rel="apple-touch-icon"
       type="image/png"
@@ -396,7 +402,7 @@ export const renderShare = async (ctx: Context, next: Next) => {
   // Inject share information in SSR HTML
   return renderApp(ctx, next, {
     title,
-    description: "公司统一的权威的知识门户",
+    description: "瑞玛知识库 公司统一的权威的知识门户",
     content,
     analytics,
     isShare: true,

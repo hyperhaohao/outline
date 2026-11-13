@@ -21,7 +21,7 @@ function check(value,label){assert.ok(value,label);checks++;}
  const path='/s/qa-preview'; const base='http://127.0.0.1:3000';
  async function request(p=path,actor,accept){const res=await fetch(base+p,{headers:{...(actor?{Authorization:'Bearer '+actor.getSessionToken()}:{}),...(accept?{Accept:accept}:{})},redirect:'follow'});return {res,html:await res.text()};}
  async function fallback(label,p=path,actor){const {res,html}=await request(p,actor);check(html.includes('<title>瑞玛知识库</title>'),label+' fallback');check(!html.includes('合成文章标题')&&!html.includes(secret),label+' no old data');check(html.includes('og:image')&&html.includes('/images/ruima-logo.png'),label+' logo');}
- let {res,html}=await request();check(res.status===200,'valid preview status');check(html.includes('<title>合成文章标题</title>'),'article title');check(html.includes('property="og:title" content="合成文章标题"'),'og title');check(html.includes('公司统一的权威的知识门户'),'description');check(!html.includes(secret),'anonymous no body');check(res.headers.get('cache-control').includes('no-store'),'no stale shared cache');
+ let {res,html}=await request();check(res.status===200,'valid preview status');check(html.includes('<title>合成文章标题</title>'),'article title');check(html.includes('property="og:title" content="合成文章标题"'),'og title');check(html.includes('瑞玛知识库 公司统一的权威的知识门户'),'description');check(!html.includes(secret),'anonymous no body');check(res.headers.get('cache-control').includes('no-store'),'no stale shared cache');
  const logo=await fetch(base+'/images/ruima-logo.png');check(logo.ok&&logo.headers.get('content-type').includes('image/png'),'anonymous logo');check((await logo.arrayBuffer()).byteLength===4555,'correct company logo');
  const api=await fetch(base+'/api/documents.info',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:document.id,shareId:share.id})});check(api.status===401,'anonymous API denied');
  const md=await request(path+'.md');check(md.res.status===404&&!md.html.includes(secret),'markdown denied');
@@ -41,6 +41,6 @@ function check(value,label){assert.ok(value,label);checks++;}
  const outside=await doc('UNSHARED_NAME');const sub=await request(path+'/doc/'+outside.id);check(!sub.html.includes('UNSHARED_NAME')&&!sub.html.includes(secret),'unshared child title denied');
  await document.update({title:'标题 <script>alert(1)</script> & "引号"'});const escaped=await request();check(!escaped.html.includes('<script>alert(1)</script>')&&escaped.html.includes('&lt;script&gt;'),'title HTML escaped');
  await document.update({title:'合成文章标题已更新'});const updated=await request();check(updated.html.includes('<title>合成文章标题已更新</title>'),'renamed article uses current title');
- const home=await request('/');check(home.html.includes('<title>瑞玛知识库</title>')&&home.html.includes('公司统一的权威的知识门户'),'home fallback brand');
+ const home=await request('/');check(home.html.includes('<title>瑞玛知识库</title>')&&home.html.includes('瑞玛知识库 公司统一的权威的知识门户'),'home fallback brand');
  console.log(JSON.stringify({passed:true,checks})); await sequelize.close();process.exit(0);
 })().catch(e=>{console.error(e.message);process.exit(1)});

@@ -23,6 +23,15 @@ import errors from "./errors";
 const koa = new Koa();
 const router = new Router();
 
+// 标准站点图标路径也返回公司Logo，兼容只抓取favicon.ico的客户端。
+router.get("/favicon.ico", async (ctx) => {
+  await send(ctx, "/images/favicon.ico", {
+    root: path.resolve(__dirname, "../../../public"),
+    maxAge: 0,
+  });
+  ctx.set("Cache-Control", "no-cache, max-age=0, must-revalidate");
+});
+
 // serve public assets
 router.use(
   ["/images/{*path}", "/email/{*path}", "/fonts/{*path}"],
@@ -46,6 +55,12 @@ router.use(
       }
     }
 
+    if (
+      done &&
+      /^\/images\/(?:favicon-|icon-maskable-|ruima-)/.test(ctx.path)
+    ) {
+      ctx.set("Cache-Control", "no-cache, max-age=0, must-revalidate");
+    }
     if (!done) {
       await next();
     }
