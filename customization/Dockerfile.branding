@@ -1,0 +1,10 @@
+FROM outline-ruima@sha256:4bc00ed9f909cce8dff1b5e5714ba067e37c1376da7c747a06cd85f86b5f8d8b
+ARG SOURCE_REVISION
+LABEL org.opencontainers.image.revision="${SOURCE_REVISION}"
+LABEL org.opencontainers.image.version="1.12.0-ruima.5"
+COPY --chown=1001:1001 source/build/server/commands/shareLoader.js /opt/outline/build/server/commands/shareLoader.js
+COPY --chown=1001:1001 source/build/server/routes/app.js /opt/outline/build/server/routes/app.js
+COPY --chown=1001:1001 source/build/server/routes/index.js /opt/outline/build/server/routes/index.js
+COPY --chown=1001:1001 source/public/images/ruima-logo.png /opt/outline/public/images/ruima-logo.png
+COPY --chown=1001:1001 source/package.json /opt/outline/package.json
+COPY --chown=1001:1001 source/build/package.json /opt/outline/build/package.json

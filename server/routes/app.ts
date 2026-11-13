@@ -22,7 +22,10 @@ import presentEnv from "@server/presenters/env";
 import { getTeamFromContext } from "@server/utils/passport";
 import prefetchTags from "@server/utils/prefetchTags";
 import readManifestFile from "@server/utils/readManifestFile";
-import { loadPublicShare } from "@server/commands/shareLoader";
+import {
+  loadPublicShare,
+  loadSharePreviewTitle,
+} from "@server/commands/shareLoader";
 
 const readFile = util.promisify(fs.readFile);
 const entry = "app/index.tsx";
@@ -92,11 +95,11 @@ export const renderApp = async (
   } = {}
 ) => {
   const {
-    title = env.APP_NAME,
-    description = "A modern team knowledge base for your internal documentation, product specs, support answers, meeting notes, onboarding, &amp; more…",
+    title = "瑞玛知识库",
+    description = "公司统一的权威的知识门户",
     canonical = "",
     content = "",
-    shortcutIcon = `${env.CDN_URL || ""}/images/favicon-32.png`,
+    shortcutIcon = `${env.URL}/images/ruima-logo.png`,
     allowIndexing = false,
   } = options;
 
@@ -140,6 +143,15 @@ export const renderApp = async (
     : "";
 
   let headTags = `
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="瑞玛知识库" />
+    <meta property="og:title" content="${escape(title)}" />
+    <meta property="og:description" content="${escape(description)}" />
+    <meta property="og:image" content="${escape(`${env.URL}/images/ruima-logo.png`)}" />
+    <meta name="twitter:card" content="summary" />
+    <meta name="twitter:title" content="${escape(title)}" />
+    <meta name="twitter:description" content="${escape(description)}" />
+    <meta name="twitter:image" content="${escape(`${env.URL}/images/ruima-logo.png`)}" />
     <meta name="robots" content="${allowIndexing ? "index, follow" : "noindex, nofollow"}" />
     <link rel="canonical" href="${escape(canonical)}" />
     ${alternateTag}
@@ -181,7 +193,7 @@ export const renderApp = async (
       rel="search"
       type="application/opensearchdescription+xml"
       href="/opensearch.xml"
-      title="Outline"
+      title="瑞玛知识库"
     />
     `;
   }
@@ -196,7 +208,12 @@ export const renderApp = async (
   }
 
   // Ensure no caching is performed
-  ctx.response.set("Cache-Control", "no-cache, must-revalidate");
+  ctx.response.set(
+    "Cache-Control",
+    ctx.path.startsWith("/s/") || options.isShare
+      ? "private, no-store"
+      : "no-cache, must-revalidate"
+  );
   ctx.response.set("Expires", "-1");
 
   ctx.body = page
@@ -216,9 +233,6 @@ export const renderApp = async (
 export const renderShare = async (ctx: Context, next: Next) => {
   await auth({ optional: true })(ctx, async () => undefined);
   ctx.set("Cache-Control", "private, no-store");
-  if (!ctx.state.auth?.user) {
-    return renderApp(ctx, next);
-  }
   if (ctx.params.format || ctx.get("Accept").includes("text/markdown")) {
     ctx.status = 404;
     return;
@@ -227,6 +241,23 @@ export const renderShare = async (ctx: Context, next: Next) => {
   const shareId = rootShareId ?? ctx.params.shareId;
   const collectionSlug = ctx.params.collectionSlug;
   const documentSlug = ctx.params.documentSlug;
+
+  if (!ctx.state.auth?.user) {
+    let title: string | undefined;
+    try {
+      const team = await getTeamFromContext(ctx, { includeOAuthState: false });
+      title = await loadSharePreviewTitle({
+        id: shareId,
+        collectionId: collectionSlug,
+        documentId: documentSlug,
+        teamId: team?.id,
+      });
+    } catch (_err) {
+      // 失效、撤权或不可查询时只显示公司品牌，不返回旧名称。
+      title = undefined;
+    }
+    return renderApp(ctx, next, { title });
+  }
 
   // The response depends on the Accept header, caches must key on it.
   ctx.vary("Accept");
@@ -335,16 +366,11 @@ export const renderShare = async (ctx: Context, next: Next) => {
     ctx.remove("X-Frame-Options");
   }
 
-  const publicBranding =
-    team?.getPreference(TeamPreference.PublicBranding) ?? false;
-
   const title = document
     ? document.title
     : collection
       ? collection.name
-      : publicBranding && team?.name
-        ? team.name
-        : undefined;
+      : undefined;
 
   const content =
     document || collection
@@ -370,14 +396,8 @@ export const renderShare = async (ctx: Context, next: Next) => {
   // Inject share information in SSR HTML
   return renderApp(ctx, next, {
     title,
-    description:
-      document?.getSummary() ||
-      (publicBranding && team?.description ? team.description : undefined),
+    description: "公司统一的权威的知识门户",
     content,
-    shortcutIcon:
-      publicBranding && team?.avatarUrl
-        ? ((await team.publicAvatarUrl()) ?? undefined)
-        : undefined,
     analytics,
     isShare: true,
     rootShareId,

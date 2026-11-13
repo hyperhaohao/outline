@@ -5,7 +5,6 @@ import Koa from "koa";
 import Router from "@koa/router";
 import { send } from "@koa/send";
 import { languages } from "@shared/i18n";
-import { TeamPreference } from "@shared/types";
 import { parseDomain } from "@shared/utils/domains";
 import { Day } from "@shared/utils/time";
 import env from "@server/env";
@@ -226,18 +225,8 @@ router.get("{/*path}", async (ctx, next) => {
     team?.id
   );
 
-  const publicBranding =
-    team?.getPreference(TeamPreference.PublicBranding) ?? false;
-
   return renderApp(ctx, next, {
-    title: publicBranding && team?.name ? team.name : undefined,
-    description:
-      publicBranding && team?.description ? team.description : undefined,
     analytics,
-    shortcutIcon:
-      publicBranding && team?.avatarUrl
-        ? ((await team.publicAvatarUrl()) ?? undefined)
-        : undefined,
   });
 });
 

@@ -11,8 +11,7 @@ import {
   NotFoundError,
   PaymentRequiredError,
 } from "@server/errors";
-import type { User } from "@server/models";
-import { Collection, Document, Share } from "@server/models";
+import { Collection, Document, Share, User } from "@server/models";
 import { authorize, can } from "@server/policies";
 import { authorizeInternalShareReader } from "@server/security/internalSharing";
 
@@ -280,4 +279,53 @@ export function getAllIdsInSharedTree(
     ids.push(...getAllIdsInSharedTree(child));
   }
   return ids;
+}
+
+/**
+ * 返回有效内部分享的预览名称；不向匿名调用者返回模型、正文或附件。
+ * 使用创建者检查链接当前有效性，实际阅读仍由原加载器校验登录员工。
+ *
+ * @param props 当前分享及工作区定位信息。
+ * @returns 分享文章或集合的名称。
+ */
+export async function loadSharePreviewTitle(
+  props: Pick<
+    LoadPublicShareProps,
+    "id" | "collectionId" | "documentId" | "teamId"
+  >
+): Promise<string | undefined> {
+  if (!props.teamId || !props.id || process.env.RUIMA_SAFE_MODE === "true") {
+    return undefined;
+  }
+  const share = await Share.unscoped().findOne({
+    attributes: ["userId"],
+    where: {
+      ...(isUUID(props.id) ? { id: props.id } : { urlId: props.id }),
+      teamId: props.teamId,
+      revokedAt: null,
+      published: false,
+      audience: "workspace",
+      internalEnabled: true,
+    },
+  });
+  if (!share) {
+    return undefined;
+  }
+  const creator = await User.scope("withTeam").findByPk(share.userId);
+  if (!creator) {
+    return undefined;
+  }
+  const result = await loadPublicShare({
+    ...props,
+    user: creator,
+    authenticationType: AuthenticationType.APP,
+  });
+  if (
+    result.document?.deletedAt ||
+    result.collection?.deletedAt ||
+    result.document?.collection?.deletedAt
+  ) {
+    return undefined;
+  }
+  return result.document?.title || result.collection?.name || undefined;
 }
