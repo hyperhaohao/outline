@@ -132,8 +132,9 @@ export default ({ mode }: ConfigEnv) => {
           ],
         },
         manifest: {
-          name: "Outline",
-          short_name: "Outline",
+          description: "瑞玛知识库 公司统一的权威的知识门户",
+          name: "瑞玛知识库",
+          short_name: "瑞玛知识库",
           theme_color: "#fff",
           background_color: "#fff",
           start_url: "/",

@@ -1,0 +1,10 @@
+FROM outline-ruima:1.12.0-ruima.6
+ARG SOURCE_REVISION
+LABEL org.opencontainers.image.version="1.12.0-ruima.6.1" org.opencontainers.image.revision="${SOURCE_REVISION}"
+COPY --chown=1001:1001 source/build/server/routes/index.js /opt/outline/build/server/routes/index.js
+COPY --chown=1001:1001 source/package.json /opt/outline/package.json
+COPY --chown=1001:1001 source/build/package.json /opt/outline/build/package.json
+COPY --chown=1001:1001 source/public/images/icon-192.png /opt/outline/public/images/icon-192.png
+COPY --chown=1001:1001 source/public/images/icon-512.png /opt/outline/public/images/icon-512.png
+COPY --chown=1001:1001 source/public/images/icon-monochrome-512.png /opt/outline/public/images/icon-monochrome-512.png
+COPY --chown=1001:1001 source/public/images/icon-monochrome-1024.png /opt/outline/public/images/icon-monochrome-1024.png

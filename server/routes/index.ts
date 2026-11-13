@@ -55,10 +55,7 @@ router.use(
       }
     }
 
-    if (
-      done &&
-      /^\/images\/(?:favicon[.-]|icon-maskable-|ruima-)/.test(ctx.path)
-    ) {
+    if (done && /^\/images\/(?:favicon[.-]|icon-|ruima-)/.test(ctx.path)) {
       ctx.set("Cache-Control", "no-cache, max-age=0, must-revalidate");
     }
     if (!done) {
