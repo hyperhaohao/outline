@@ -1,5 +1,6 @@
 import { observer } from "mobx-react";
 import * as React from "react";
+import useStores from "~/hooks/useStores";
 import type Group from "~/models/Group";
 import { ResolvedGroupIcon } from "~/components/Icons/GroupIcon";
 import { useActiveSidebarContext } from "~/hooks/useActiveSidebarContext";
@@ -18,6 +19,7 @@ type Props = {
 };
 
 const GroupLink: React.FC<Props> = ({ group }) => {
+  const { navigation } = useStores();
   const activeSidebarContext = useActiveSidebarContext();
   const sidebarContext = groupSidebarContext(group.id);
   const [expanded, setExpanded] = React.useState(
@@ -57,13 +59,18 @@ const GroupLink: React.FC<Props> = ({ group }) => {
       <SidebarContext.Provider value={sidebarContext}>
         <SidebarDisclosureContext.Provider value={disclosureEvent}>
           <Folder expanded={expanded}>
-            {group.documentMemberships.map((membership) => (
-              <SharedWithMeLink
-                key={membership.id}
-                membership={membership}
-                depth={2}
-              />
-            ))}
+            {group.documentMemberships
+              .filter(
+                (membership) =>
+                  !navigation.isRepresented(membership.documentId ?? "")
+              )
+              .map((membership) => (
+                <SharedWithMeLink
+                  key={membership.id}
+                  membership={membership}
+                  depth={2}
+                />
+              ))}
           </Folder>
         </SidebarDisclosureContext.Provider>
       </SidebarContext.Provider>

@@ -126,7 +126,7 @@ export default abstract class Model {
    */
   async loadRelations(
     this: Model,
-    options: { withoutPolicies?: boolean } = {}
+    options: { withoutPolicies?: boolean; excludedRelations?: string[] } = {}
   ): Promise<unknown> {
     // this is to ensure that multiple loads don’t happen in parallel
     if (this.loadingRelations) {
@@ -141,6 +141,9 @@ export default abstract class Model {
 
     if (relations) {
       for (const properties of relations.values()) {
+        if (options.excludedRelations?.includes(properties.idKey)) {
+          continue;
+        }
         const store = this.store.rootStore.getStoreForModelName(
           properties.relationClassResolver().modelName
         );

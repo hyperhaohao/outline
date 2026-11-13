@@ -899,7 +899,41 @@ function useImportHandlers() {
 }
 
 function WebsocketProvider({ children }: React.PropsWithChildren<object>) {
+  const { navigation } = useStores();
   const [socket, setSocket] = useState<SocketWithAuthentication | null>(null);
+
+  useEffect(() => {
+    if (!socket) {
+      return;
+    }
+    const events = [
+      "documents.add_user",
+      "documents.remove_user",
+      "documents.add_group",
+      "documents.remove_group",
+      "groups.add_user",
+      "groups.remove_user",
+      "groups.delete",
+      "collections.add_user",
+      "collections.remove_user",
+      "collections.add_group",
+      "collections.remove_group",
+      "documents.move",
+      "documents.archive",
+      "documents.restore",
+      "documents.delete",
+      "collections.archive",
+      "collections.restore",
+      "collections.delete",
+    ];
+    const refresh = () => {
+      void navigation.refresh();
+    };
+    events.forEach((event) => socket.on(event, refresh));
+    return () => {
+      events.forEach((event) => socket.off(event, refresh));
+    };
+  }, [socket, navigation]);
 
   const registerConnectionHandlers = useConnectionHandlers();
   const registerEntityHandlers = useEntityHandlers();

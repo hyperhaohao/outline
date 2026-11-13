@@ -25,7 +25,7 @@ import { useLocationSidebarContext } from "~/hooks/useLocationSidebarContext";
 import { patchLocation } from "~/utils/history";
 
 function SharedWithMe() {
-  const { ui, userMemberships, groupMemberships } = useStores();
+  const { ui, userMemberships, groupMemberships, navigation } = useStores();
   const { t } = useTranslation();
   const user = useCurrentUser();
   const history = useHistory();
@@ -54,7 +54,11 @@ function SharedWithMe() {
       locationSidebarContext === "shared" ||
       locationSidebarContext?.startsWith("group");
 
-    if (!ui.activeDocumentId || isContextInSharedSection) {
+    if (
+      !ui.activeDocumentId ||
+      isContextInSharedSection ||
+      navigation.isRepresented(ui.activeDocumentId)
+    ) {
       return;
     }
 
@@ -100,12 +104,20 @@ function SharedWithMe() {
     locationSidebarContext,
     user.documentMemberships,
     user.groupsWithDocumentMemberships,
+    navigation,
+    navigation.enabled,
+    navigation.groups,
   ]);
 
-  if (
-    !user.documentMemberships.length &&
-    !user.groupsWithDocumentMemberships.length
-  ) {
+  const visibleMemberships = user.documentMemberships.filter(
+    (membership) => !navigation.isRepresented(membership.documentId ?? "")
+  );
+  const visibleGroups = user.groupsWithDocumentMemberships.filter((group) =>
+    group.documentMemberships.some(
+      (membership) => !navigation.isRepresented(membership.documentId ?? "")
+    )
+  );
+  if (!visibleMemberships.length && !visibleGroups.length) {
     return null;
   }
 
@@ -113,7 +125,7 @@ function SharedWithMe() {
     <SidebarContext.Provider value="shared">
       <Flex column>
         <Header id="shared" title={t("Shared with me")}>
-          {user.groupsWithDocumentMemberships.map((group) => (
+          {visibleGroups.map((group) => (
             <GroupLink key={group.id} group={group} />
           ))}
           <Relative>
@@ -124,7 +136,7 @@ function SharedWithMe() {
                 position="top"
               />
             )}
-            {user.documentMemberships
+            {visibleMemberships
               .slice(0, page * Pagination.sidebarLimit)
               .map((membership) => (
                 <SharedWithMeLink key={membership.id} membership={membership} />

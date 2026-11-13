@@ -1,8 +1,10 @@
 import fractionalIndex from "fractional-index";
 import { observer } from "mobx-react";
-import { useMemo } from "react";
+import { useEffect, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import styled from "styled-components";
+import type { AuthorizedNavigationCollection } from "@shared/types/AuthorizedNavigation";
+import { AuthorizedCollectionGroup } from "./AuthorizedCollectionGroup";
 import type Collection from "~/models/Collection";
 import Flex from "~/components/Flex";
 import Error from "~/components/List/Error";
@@ -26,11 +28,42 @@ import usePolicy from "~/hooks/usePolicy";
 const headerActions = [createCollection];
 
 function Collections() {
-  const { auth, collections, policies, ui } = useStores();
+  const { auth, collections, policies, ui, navigation, documents } =
+    useStores();
   const activeSidebarContext = useActiveSidebarContext() ?? "collections";
   const { t } = useTranslation();
   const can = usePolicy(auth.team?.id);
-  const orderedCollections = collections.allActive;
+  const orderedCollections = collections.allActive.filter(
+    (collection) => policies.abilities(collection.id).readDocument
+  );
+  const visibleCollections: (Collection | AuthorizedNavigationCollection)[] = [
+    ...orderedCollections,
+    ...(navigation.enabled
+      ? navigation.groups.filter(
+          (group) =>
+            !orderedCollections.some((collection) => collection.id === group.id)
+        )
+      : []),
+  ].sort((a, b) =>
+    (a.index ?? "") < (b.index ?? "")
+      ? -1
+      : (a.index ?? "") > (b.index ?? "")
+        ? 1
+        : 0
+  );
+  const userId = auth.user?.id;
+  useEffect(() => {
+    void navigation.refresh();
+    const refresh = () => {
+      void navigation.refresh();
+    };
+    const timer = window.setInterval(refresh, 30000);
+    window.addEventListener("focus", refresh);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener("focus", refresh);
+    };
+  }, [navigation, userId]);
 
   const params = useMemo(
     () => ({
@@ -69,13 +102,15 @@ function Collections() {
           primaryAction={createCollection}
         >
           <Relative>
-            <PaginatedList<Collection>
+            <PaginatedList<Collection | AuthorizedNavigationCollection>
               options={params}
               aria-label={t("Collections")}
-              items={orderedCollections}
+              items={visibleCollections}
               activeItemId={
                 activeSidebarContext === "collections"
-                  ? ui.activeCollectionId
+                  ? (ui.activeCollectionId ??
+                    documents.active?.collectionId ??
+                    undefined)
                   : undefined
               }
               loading={<PlaceholderCollections />}
@@ -103,13 +138,23 @@ function Collections() {
                 )
               }
               renderError={(props) => <StyledError {...props} />}
-              renderItem={(item, index) => (
-                <DraggableCollectionLink
-                  key={item.id}
-                  collection={item}
-                  belowCollection={orderedCollections[index + 1]}
-                />
-              )}
+              renderItem={(item) =>
+                "navigationOnly" in item ? (
+                  <AuthorizedCollectionGroup key={item.id} group={item} />
+                ) : (
+                  <DraggableCollectionLink
+                    key={item.id}
+                    collection={item}
+                    belowCollection={
+                      orderedCollections[
+                        orderedCollections.findIndex(
+                          (collection) => collection.id === item.id
+                        ) + 1
+                      ]
+                    }
+                  />
+                )
+              }
             />
             <SidebarAction action={createCollection} depth={0} />
           </Relative>

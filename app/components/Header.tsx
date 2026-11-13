@@ -130,6 +130,7 @@ function Header({ left, title, actions, hasSidebar, className, ref }: Props) {
           <Breadcrumbs ref={setBreadcrumbRef}>
             {hasMobileSidebar && (
               <MobileMenuButton
+                aria-label={t("Toggle sidebar")}
                 onClick={ui.toggleMobileSidebar}
                 icon={<MenuIcon />}
                 neutral

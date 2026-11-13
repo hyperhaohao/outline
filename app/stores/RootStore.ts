@@ -1,3 +1,4 @@
+import AuthorizedNavigationStore from "./AuthorizedNavigationStore";
 import invariant from "invariant";
 import { lowerFirst } from "es-toolkit/compat";
 import pluralize from "pluralize";
@@ -38,6 +39,7 @@ import WebhookSubscriptionsStore from "./WebhookSubscriptionStore";
 import Store from "./base/Store";
 
 export default class RootStore {
+  navigation: AuthorizedNavigationStore;
   apiKeys: ApiKeysStore;
   auth: AuthStore;
   authenticationProviders: AuthenticationProvidersStore;
@@ -74,6 +76,7 @@ export default class RootStore {
   userMemberships: UserMembershipsStore;
 
   constructor() {
+    this.navigation = new AuthorizedNavigationStore(this);
     // Models
     this.registerStore(ApiKeysStore);
     this.registerStore(AuthenticationProvidersStore);

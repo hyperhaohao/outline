@@ -48,6 +48,29 @@ type SaveOptions = JSONObject & {
 export default class Document extends ArchivableModel implements Searchable {
   static modelName = "Document";
 
+  /** 可选关系只预取已明确可读的集合及父文档，避免部分授权触发无权请求。 */
+  async loadRelations(
+    options: { withoutPolicies?: boolean; excludedRelations?: string[] } = {}
+  ) {
+    const { policies } = this.store.rootStore;
+    const excludedRelations = [...(options.excludedRelations ?? [])];
+    if (
+      this.collectionId &&
+      !policies.abilities(this.collectionId).readDocument
+    ) {
+      excludedRelations.push("collectionId");
+    }
+    if (
+      this.collectionId &&
+      !policies.abilities(this.collectionId).readDocument &&
+      this.parentDocumentId &&
+      !policies.abilities(this.parentDocumentId).read
+    ) {
+      excludedRelations.push("parentDocumentId");
+    }
+    return super.loadRelations({ ...options, excludedRelations });
+  }
+
   constructor(fields: Record<string, unknown>, store: DocumentsStore) {
     super(fields, store);
     this.initialize(fields);
