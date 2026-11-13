@@ -1,4 +1,4 @@
-FROM outline-ruima@sha256:4bc00ed9f909cce8dff1b5e5714ba067e37c1376da7c747a06cd85f86b5f8d8b
+FROM outline-ruima:1.12.0-ruima.4
 ARG SOURCE_REVISION
 LABEL org.opencontainers.image.revision="${SOURCE_REVISION}"
 LABEL org.opencontainers.image.version="1.12.0-ruima.5"
