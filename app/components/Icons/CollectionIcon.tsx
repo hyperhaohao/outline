@@ -27,7 +27,6 @@ function ResolvedCollectionIcon({
   size,
   className,
 }: Props) {
-  const contrastColor = useContrastColor();
   const { users } = useStores();
   const owner = collection.ownerId ? users.get(collection.ownerId) : undefined;
 
@@ -41,6 +40,35 @@ function ResolvedCollectionIcon({
     );
   }
 
+  return (
+    <CollectionDisplayIcon
+      collection={collection}
+      color={inputColor}
+      expanded={expanded}
+      size={size}
+      className={className}
+    />
+  );
+}
+
+/** 集合图标的最小显示元信息，不包含授权或正文。 */
+export interface CollectionIconData {
+  icon?: string | null;
+  color?: string | null;
+  isPrivate?: boolean;
+  initial?: string;
+  name?: string;
+}
+
+/** 原生集合及部分授权分组共用相同图标、主题对比色和自定义Emoji渲染。 */
+export const CollectionDisplayIcon = observer(function CollectionDisplayIcon({
+  collection,
+  color: inputColor,
+  expanded,
+  size,
+  className,
+}: Omit<Props, "collection"> & { collection: CollectionIconData }) {
+  const contrastColor = useContrastColor();
   if (!collection.icon || collection.icon === "collection") {
     const color =
       inputColor || contrastColor(collection.color ?? colorPalette[0]);
@@ -63,12 +91,14 @@ function ResolvedCollectionIcon({
       value={collection.icon}
       color={inputColor ?? collection.color ?? undefined}
       size={size}
-      initial={collection.initial}
+      initial={
+        collection.initial ?? (collection.name?.charAt(0) ?? "?").toUpperCase()
+      }
       className={className}
       forceColor={inputColor ? true : false}
     />
   );
-}
+});
 
 const AvatarWrapper = styled.span<{ $size: number }>`
   display: inline-flex;

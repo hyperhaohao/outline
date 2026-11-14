@@ -164,3 +164,87 @@ it("完整集合阅读者保留原集合和父文档预取", async () => {
   fetchCollection.mockRestore();
   fetchParent.mockRestore();
 });
+
+it("周期刷新保留已加载树，响应未变化时保留节点引用", async () => {
+  const loaded = {
+    ...group,
+    documents: [
+      { id: "readable", title: "原文章", url: "/doc/readable", children: [] },
+    ],
+  };
+  vi.mocked(client.post).mockResolvedValueOnce({
+    data: { enabled: true, collections: [loaded] },
+  });
+  await stores.navigation.refresh();
+  const original = stores.navigation.groups[0];
+  const pending = deferred();
+  vi.mocked(client.post).mockResolvedValueOnce({
+    data: { enabled: true, collections: [group] },
+  });
+  vi.mocked(client.post).mockReturnValueOnce(pending.promise);
+  const request = stores.navigation.refresh();
+  await Promise.resolve();
+  expect(stores.navigation.groups[0]).toBe(original);
+  expect(stores.navigation.groups[0].documents).toEqual(loaded.documents);
+  expect(stores.navigation.loading.has(group.id)).toBe(true);
+  pending.resolve({ data: { enabled: true, collections: [loaded] } });
+  await request;
+  expect(stores.navigation.groups[0]).toBe(original);
+  expect(stores.navigation.loading.has(group.id)).toBe(false);
+});
+
+it("后台更新完成前移除已撤权父节点，保留有权后代且能更新标题", async () => {
+  const loaded = {
+    ...group,
+    documentIds: ["parent", "readable"],
+    documents: [
+      {
+        id: "parent",
+        title: "被撤权父节点",
+        url: "/doc/parent",
+        children: [
+          {
+            id: "readable",
+            title: "原文章",
+            url: "/doc/readable",
+            children: [],
+          },
+        ],
+      },
+    ],
+  };
+  vi.mocked(client.post).mockResolvedValueOnce({
+    data: { enabled: true, collections: [loaded] },
+  });
+  await stores.navigation.refresh();
+  const pending = deferred();
+  vi.mocked(client.post).mockResolvedValueOnce({
+    data: { enabled: true, collections: [group] },
+  });
+  vi.mocked(client.post).mockReturnValueOnce(pending.promise);
+  const request = stores.navigation.refresh();
+  await Promise.resolve();
+  expect(stores.navigation.groups[0].documents?.map((node) => node.id)).toEqual(
+    ["readable"]
+  );
+  pending.resolve({
+    data: {
+      enabled: true,
+      collections: [
+        {
+          ...group,
+          documents: [
+            {
+              id: "readable",
+              title: "已改名文章",
+              url: "/doc/readable",
+              children: [],
+            },
+          ],
+        },
+      ],
+    },
+  });
+  await request;
+  expect(stores.navigation.groups[0].documents?.[0].title).toBe("已改名文章");
+});

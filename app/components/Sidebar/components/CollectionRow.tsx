@@ -230,7 +230,15 @@ function CollectionRow({
       onClick={onClick}
       onClickIntent={onClickIntent}
       contextAction={contextAction}
-      expanded={expanded}
+      expanded={
+        expanded ||
+        collection.documents === undefined ||
+        collection.documents.length > 0
+          ? expanded
+          : undefined
+      }
+      persistentDisclosure
+      data-collection-row={collection.id}
       onDisclosureClick={onDisclosureClick}
       icon={iconElement}
       isActive={isActiveOverride ?? defaultIsActive}

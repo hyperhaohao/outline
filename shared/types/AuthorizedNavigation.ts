@@ -11,6 +11,9 @@ export interface AuthorizedNavigationCollection {
   id: string;
   name: string;
   navigationOnly: true;
+  icon?: string | null;
+  color?: string | null;
+  isPrivate?: boolean;
   index: string | null;
   documentIds: string[];
   documents?: AuthorizedNavigationNode[];

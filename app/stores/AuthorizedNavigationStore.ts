@@ -1,6 +1,7 @@
 import { action, makeObservable, observable, runInAction } from "mobx";
 import type {
   AuthorizedNavigationCollection,
+  AuthorizedNavigationNode,
   AuthorizedNavigationResult,
 } from "@shared/types/AuthorizedNavigation";
 import { client } from "~/utils/ApiClient";
@@ -60,12 +61,38 @@ export default class AuthorizedNavigationStore {
       ) {
         return;
       }
+      const loadedIds = new Set(
+        this.groups.filter((group) => group.documents).map((group) => group.id)
+      );
       runInAction(() => {
         this.enabled = response.data.enabled;
-        this.groups = response.data.collections;
+        this.groups = response.data.collections.map((group) => {
+          const previous = this.groups.find((item) => item.id === group.id);
+          if (!previous?.documents) {
+            return group;
+          }
+          const readable = new Set(group.documentIds);
+          const prune = (
+            nodes: AuthorizedNavigationNode[]
+          ): AuthorizedNavigationNode[] =>
+            nodes.flatMap((node) => {
+              const children = prune(node.children);
+              return readable.has(node.id) ? [{ ...node, children }] : children;
+            });
+          const next = { ...group, documents: prune(previous.documents) };
+          return JSON.stringify(previous) === JSON.stringify(next)
+            ? previous
+            : next;
+        });
         this.loading.clear();
         this.errors.clear();
       });
+      // 已加载目录在后台更新，保留当前树及展开状态；撤权节点已在上面移除。
+      await Promise.all(
+        this.groups
+          .filter((group) => loadedIds.has(group.id))
+          .map((group) => this.loadGroup(group.id))
+      );
     } catch {
       if (generation === this.generation) {
         runInAction(() => {
@@ -103,7 +130,15 @@ export default class AuthorizedNavigationStore {
           (group) => group.id === id
         );
         this.groups = this.groups.flatMap((group) =>
-          group.id === id ? (replacement ? [replacement] : []) : [group]
+          group.id === id
+            ? replacement
+              ? [
+                  JSON.stringify(group) === JSON.stringify(replacement)
+                    ? group
+                    : replacement,
+                ]
+              : []
+            : [group]
         );
       });
     } catch {

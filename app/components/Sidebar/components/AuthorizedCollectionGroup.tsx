@@ -1,8 +1,10 @@
 import styled from "styled-components";
+import { breakpoint } from "@shared/styles/breakpoint";
+import { CollectionDisplayIcon } from "~/components/Icons/CollectionIcon";
 import { s } from "@shared/styles";
 import { observer } from "mobx-react";
 import { useEffect, useRef } from "react";
-import { CollectionIcon, DocumentIcon } from "outline-icons";
+import { CollapsedIcon, DocumentIcon } from "outline-icons";
 import type {
   AuthorizedNavigationCollection,
   AuthorizedNavigationNode,
@@ -84,11 +86,13 @@ export const AuthorizedCollectionGroup = observer(
           aria-expanded={expanded}
           onClick={() => navigation.toggle(group.id)}
         >
-          <span aria-hidden>{expanded ? "▾" : "▸"}</span>
-          <CollectionIcon expanded={expanded} aria-hidden />
+          <GroupCaret $expanded={expanded} size={20} aria-hidden />
+          <GroupIcon>
+            <CollectionDisplayIcon collection={group} expanded={expanded} />
+          </GroupIcon>
           <span>{group.name}</span>
         </GroupButton>
-        {expanded && loading && (
+        {expanded && loading && !group.documents && (
           <SidebarLink label="正在加载…" depth={2} disabled />
         )}
         {expanded && error && (
@@ -161,25 +165,31 @@ const AuthorizedDocumentNode = observer(function AuthorizedDocumentNode({
 const GroupButton = styled.button`
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 0;
   width: 100%;
-  height: 30px;
-  padding: 0 8px 0 12px;
+  min-height: 30px;
+  padding: 12px 16px;
   border: 0;
   border-radius: 4px;
   background: transparent;
-  color: inherit;
+  color: ${s("sidebarText")};
   font: inherit;
+  font-size: 16px;
+  font-weight: 475;
+  line-height: 24px;
   text-align: start;
   cursor: pointer;
   &:hover {
     background: ${s("sidebarHoverBackground")};
+    color: ${s("text")};
   }
   &:focus-visible {
     outline: 2px solid currentColor;
     outline-offset: -2px;
   }
+  ${breakpoint("tablet")`padding: 3px 8px 3px 12px; font-size: 14px;`}
   & > span:last-child {
+    margin-inline-start: 2px;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -189,7 +199,9 @@ const GroupButton = styled.button`
 const NodeRow = styled.div<{ $active: boolean }>`
   display: flex;
   align-items: center;
-  height: 30px;
+  min-height: 30px;
+  color: ${s("sidebarText")};
+  font-weight: 475;
   border-radius: 4px;
   background: ${(props) => (props.$active ? props.theme.sidebarActiveBackground : "transparent")};
   &:hover {
@@ -228,4 +240,20 @@ const NodeLink = styled(NavLink)`
     overflow: hidden;
     text-overflow: ellipsis;
   }
+`;
+
+const GroupCaret = styled(CollapsedIcon)<{ $expanded: boolean }>`
+  flex: 0 0 20px;
+  color: ${s("textSecondary")};
+  transform: ${(props) => (props.$expanded ? "none" : "rotate(-90deg)")};
+  [dir="rtl"] & {
+    transform: ${(props) => (props.$expanded ? "none" : "rotate(90deg)")};
+  }
+`;
+const GroupIcon = styled.span`
+  display: flex;
+  flex: 0 0 24px;
+  width: 24px;
+  height: 24px;
+  margin-inline-start: -4px;
 `;

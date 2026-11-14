@@ -74,6 +74,8 @@ type Props = Omit<NavLinkProps, "to"> & {
   active?: boolean;
   /** If set, a disclosure will be rendered to the left of any icon */
   expanded?: boolean;
+  /** 集合行常显收缩箭头，保留集合图标。 */
+  persistentDisclosure?: boolean;
   /** Whether this link is the current active drop target for drag and drop */
   isActiveDrop?: boolean;
   /** Whether this link represents a draft document */
@@ -114,6 +116,7 @@ function SidebarLink({
   depth,
   className,
   expanded,
+  persistentDisclosure,
   onDisclosureClick,
   disabled,
   unreadBadge,
@@ -129,10 +132,10 @@ function SidebarLink({
   const { handleMouseEnter, handleMouseLeave } = useClickIntent(onClickIntent);
   const style = React.useMemo(
     () => ({
-      paddingInlineStart: `${indentForDepth(depth || 0) - (icon ? 20 : 0)}px`,
+      paddingInlineStart: `${indentForDepth(depth || 0) - (icon && !persistentDisclosure ? 20 : 0)}px`,
       paddingInlineEnd: unreadBadge ? "32px" : undefined,
     }),
-    [depth, icon, unreadBadge]
+    [depth, icon, unreadBadge, persistentDisclosure]
   );
 
   const unreadStyle = React.useMemo(
@@ -178,10 +181,17 @@ function SidebarLink({
     }
   };
 
-  const DisclosureComponent = icon ? HiddenDisclosure : Disclosure;
+  const DisclosureComponent = icon
+    ? persistentDisclosure
+      ? PersistentDisclosure
+      : HiddenDisclosure
+    : Disclosure;
 
   const content = (
     <Content>
+      {persistentDisclosure && !hasDisclosure && (
+        <DisclosureSpacer aria-hidden />
+      )}
       {hasDisclosure && (
         <DisclosureComponent
           expanded={expanded}
@@ -281,6 +291,19 @@ const Content = styled.span`
 
 // Stays over the icon while invisible so that a tap on the icon toggles, even
 // on touch devices where there is no hover to reveal it first.
+const DisclosureSpacer = styled.span`
+  flex: 0 0 20px;
+  width: 20px;
+`;
+
+const PersistentDisclosure = styled(Disclosure)`
+  position: relative;
+  inset-inline-start: auto;
+  flex: 0 0 20px;
+  width: 20px;
+  margin: 0;
+`;
+
 const HiddenDisclosure = styled(Disclosure)`
   inset-inline-start: initial;
   opacity: 0;
