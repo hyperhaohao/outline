@@ -3,6 +3,8 @@ export interface AuthorizedNavigationNode {
   id: string;
   title: string;
   url: string;
+  icon?: string | null;
+  color?: string | null;
   children: AuthorizedNavigationNode[];
 }
 

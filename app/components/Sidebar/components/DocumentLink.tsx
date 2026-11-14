@@ -1,15 +1,14 @@
 import type { Location } from "history";
 import { observer } from "mobx-react";
-import { DocumentIcon } from "outline-icons";
 import * as React from "react";
 import { useTranslation } from "react-i18next";
 import type { match } from "react-router";
 import { useHistory } from "react-router-dom";
-import Icon from "@shared/components/Icon";
 import type { NavigationNode } from "@shared/types";
 import { DocumentPermission, UserPreference } from "@shared/types";
 import { ProsemirrorDataHelper } from "@shared/utils/ProsemirrorDataHelper";
 import type { FlattenedTreeNode } from "@shared/utils/tree";
+import { NavigationDocumentIcon } from "~/components/Icons/NavigationDocumentIcon";
 import type Collection from "~/models/Collection";
 import type Document from "~/models/Document";
 import type GroupMembership from "~/models/GroupMembership";
@@ -173,16 +172,16 @@ const DocumentLink = observer(function DocumentLink({
   const color = document?.color || node.color;
   const initial = document?.initial || node.title.charAt(0).toUpperCase();
 
-  // Rows at the top level of a section show the default icon, so that they
-  // align with the other rows in the sidebar.
   const iconElement = React.useMemo(
-    () =>
-      icon ? (
-        <Icon value={icon} color={color} initial={initial} />
-      ) : depth === 0 ? (
-        <DocumentIcon outline={isDraft} />
-      ) : undefined,
-    [icon, color, initial, depth, isDraft]
+    () => (
+      <NavigationDocumentIcon
+        icon={icon}
+        color={color}
+        initial={initial}
+        isDraft={isDraft}
+      />
+    ),
+    [icon, color, initial, isDraft]
   );
 
   const [{ isDragging }, drag] = useDragDocument(

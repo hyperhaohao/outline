@@ -74,7 +74,7 @@ type Props = Omit<NavLinkProps, "to"> & {
   active?: boolean;
   /** If set, a disclosure will be rendered to the left of any icon */
   expanded?: boolean;
-  /** 集合行常显收缩箭头，保留集合图标。 */
+  /** 集合及文章行常显收缩箭头，保留原图标。 */
   persistentDisclosure?: boolean;
   /** Whether this link is the current active drop target for drag and drop */
   isActiveDrop?: boolean;
@@ -132,7 +132,7 @@ function SidebarLink({
   const { handleMouseEnter, handleMouseLeave } = useClickIntent(onClickIntent);
   const style = React.useMemo(
     () => ({
-      paddingInlineStart: `${indentForDepth(depth || 0) - (icon && !persistentDisclosure ? 20 : 0)}px`,
+      paddingInlineStart: `${indentForDepth(depth || 0) - (icon && (!persistentDisclosure || (depth ?? 0) > 0) ? 20 : 0)}px`,
       paddingInlineEnd: unreadBadge ? "32px" : undefined,
     }),
     [depth, icon, unreadBadge, persistentDisclosure]
@@ -208,7 +208,7 @@ function SidebarLink({
 
   const innerContent = (
     <>
-      {isInteractive ? (
+      {isInteractive || isMobile() ? (
         <ContextMenu action={contextAction} ariaLabel={t("Link options")}>
           {content}
         </ContextMenu>

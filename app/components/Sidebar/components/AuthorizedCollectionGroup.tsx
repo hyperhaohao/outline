@@ -4,7 +4,8 @@ import { CollectionDisplayIcon } from "~/components/Icons/CollectionIcon";
 import { s } from "@shared/styles";
 import { observer } from "mobx-react";
 import { useEffect, useRef } from "react";
-import { CollapsedIcon, DocumentIcon } from "outline-icons";
+import { CollapsedIcon } from "outline-icons";
+import { NavigationDocumentIcon } from "~/components/Icons/NavigationDocumentIcon";
 import type {
   AuthorizedNavigationCollection,
   AuthorizedNavigationNode,
@@ -136,7 +137,7 @@ const AuthorizedDocumentNode = observer(function AuthorizedDocumentNode({
             aria-expanded={expanded}
             onClick={() => navigation.toggle(node.id)}
           >
-            <span aria-hidden>{expanded ? "▾" : "▸"}</span>
+            <GroupCaret $expanded={expanded} size={20} aria-hidden />
           </NodeToggle>
         ) : (
           <NodeSpacer />
@@ -145,7 +146,11 @@ const AuthorizedDocumentNode = observer(function AuthorizedDocumentNode({
           to={{ pathname: node.url, state: { sidebarContext: "collections" } }}
           aria-current={ui.activeDocumentId === node.id ? "page" : undefined}
         >
-          <DocumentIcon aria-hidden size={20} />
+          <NavigationDocumentIcon
+            icon={node.icon}
+            color={node.color}
+            initial={node.title.charAt(0).toUpperCase()}
+          />
           <span>{node.title}</span>
         </NodeLink>
       </NodeRow>
@@ -200,12 +205,17 @@ const NodeRow = styled.div<{ $active: boolean }>`
   display: flex;
   align-items: center;
   min-height: 30px;
-  color: ${s("sidebarText")};
+  color: ${(props) => (props.$active ? props.theme.text : props.theme.sidebarText)};
   font-weight: 475;
   border-radius: 4px;
   background: ${(props) => (props.$active ? props.theme.sidebarActiveBackground : "transparent")};
   &:hover {
     background: ${s("sidebarHoverBackground")};
+  }
+  @media (hover: hover) {
+    &:hover {
+      color: ${s("text")};
+    }
   }
 `;
 const NodeToggle = styled.button`
@@ -225,7 +235,7 @@ const NodeSpacer = styled.span`
 const NodeLink = styled(NavLink)`
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 2px;
   flex: 1;
   min-width: 0;
   height: 30px;

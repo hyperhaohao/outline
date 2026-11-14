@@ -260,6 +260,8 @@ function DocumentRow({
       onClickIntent={onClickIntent}
       contextAction={contextAction}
       icon={icon}
+      persistentDisclosure={sidebarContext === "collections"}
+      data-navigation-document={documentId}
       isActive={isActiveOverride ?? defaultIsActive}
       isActiveDrop={isActiveDropTarget}
       label={labelElement}

@@ -162,6 +162,8 @@ export function filterAuthorizedTree(
     id: doc.id,
     title: doc.title,
     url: doc.path,
+    icon: doc.icon,
+    color: doc.color,
     children,
   });
   const visit = (nodes: NavigationNode[]): AuthorizedNavigationNode[] =>
