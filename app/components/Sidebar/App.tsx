@@ -63,10 +63,10 @@ function AppSidebar() {
   useEffect(() => {
     void collections.fetchAllIfNeeded();
 
-    if (!user.isViewer) {
+    if (!user.isGuest) {
       void documents.fetchDrafts();
     }
-  }, [documents, collections, user.isViewer]);
+  }, [documents, collections, user.isGuest]);
 
   // Hold the scroll element in state so the SidebarScrollProvider can
   // re-render descendants with it.
@@ -133,7 +133,7 @@ function AppSidebar() {
               onClick={handleSearchClick}
               onClickIntent={Scenes.Search.preload}
             />
-            {can.createDocument && <DraftsLink />}
+            {!user.isGuest && <DraftsLink />}
           </Section>
         </Overflow>
         <Scrollable flex shadow ref={setScrollArea}>

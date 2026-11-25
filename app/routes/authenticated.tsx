@@ -11,6 +11,7 @@ import Route from "~/components/ProfiledRoute";
 import { SplitView } from "~/components/SplitView";
 import WebsocketProvider from "~/components/WebsocketProvider";
 import useCurrentTeam from "~/hooks/useCurrentTeam";
+import useCurrentUser from "~/hooks/useCurrentUser";
 import usePolicy from "~/hooks/usePolicy";
 import useQueryNotices from "~/hooks/useQueryNotices";
 import useKeyboardShortcutsQuery from "~/hooks/useKeyboardShortcutsQuery";
@@ -53,6 +54,7 @@ function AuthenticatedRoutes() {
   useQueryNotices();
   useKeyboardShortcutsQuery();
   const team = useCurrentTeam();
+  const user = useCurrentUser();
   const can = usePolicy(team);
   const history = useHistory();
 
@@ -81,7 +83,7 @@ function AuthenticatedRoutes() {
         >
           <SplitView>
             <Switch>
-              {can.createDocument && (
+              {!user.isGuest && (
                 <Route
                   exact
                   path={draftsPath()}
