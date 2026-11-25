@@ -1,6 +1,8 @@
 import { randomBytes } from "node:crypto";
 import path from "node:path";
 import fs from "fs-extra";
+import httpErrors from "http-errors";
+import { EmptyResultError } from "sequelize";
 import Router from "@koa/router";
 import { z } from "zod";
 import { AuthenticationType } from "@shared/types";
@@ -277,7 +279,16 @@ router.get("attachmentPreviews.authorize", async (ctx) => {
   } catch {
     throw AuthorizationError();
   }
-  const { session } = await readSession(match[1]);
+  const { session } = await readSession(match[1]).catch((error: unknown) => {
+    // auth_request accepts only 2xx/401/403; missing or revoked resources are denials.
+    if (
+      error instanceof EmptyResultError ||
+      (httpErrors.isHttpError(error) && error.status < 500)
+    ) {
+      throw AuthorizationError();
+    }
+    throw error;
+  });
   ctx.set("X-Preview-Digest", session.digest);
   ctx.set("Cache-Control", "private, no-store");
   ctx.status = 204;

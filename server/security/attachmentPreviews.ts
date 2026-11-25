@@ -41,7 +41,10 @@ export async function authorizeAttachmentPreview(
       teamId: user.teamId,
       authenticationType: AuthenticationType.APP,
     });
-    document = result.document;
+    // Share loading validates access; policy checks also need this reader's memberships.
+    document = result.document
+      ? await Document.findByPk(result.document.id, { userId: user.id })
+      : null;
   } else {
     document = await Document.findByPk(documentId, { userId: user.id });
     if (document) {

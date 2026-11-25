@@ -2,6 +2,7 @@ import os from "node:os";
 import path from "node:path";
 import fs from "fs-extra";
 import env from "@server/env";
+import { Share } from "@server/models";
 import Redis from "@server/storage/redis";
 import { attachmentPreviewVersion } from "@server/security/attachmentPreviews";
 import {
@@ -18,9 +19,9 @@ const originalOrigin = env.RUIMA_PREVIEW_ORIGIN;
 const originalRoot = env.RUIMA_PREVIEW_ROOT;
 
 async function fixture() {
-  const team = await buildTeam();
+  const team = await buildTeam({ sharing: true });
   const user = await buildUser({ teamId: team.id });
-  const collection = await buildPersonalCollection(user);
+  const collection = await buildPersonalCollection(user, { sharing: true });
   const attachment = await buildAttachment({
     teamId: team.id,
     userId: user.id,
@@ -89,6 +90,32 @@ describe("attachment preview HTTP boundary", () => {
     });
     expect(authorized.status).toBe(204);
     expect(authorized.headers.get("x-preview-digest")).toBe("a".repeat(64));
+  });
+
+  it("loads membership policy for an internal-share reader without granting entry editing", async () => {
+    const { user, attachment, document } = await fixture();
+    const reader = await buildUser({ teamId: user.teamId });
+    const shared = await server.post("/api/shares.create", user, {
+      body: { documentId: document.id, enabled: true },
+    });
+    expect(shared.status).toBe(200);
+    const { data: share } = await shared.json();
+    const response = await server.post(
+      "/api/attachmentPreviews.prepare",
+      reader,
+      {
+        body: { id: attachment.id, documentId: document.id, shareId: share.id },
+      }
+    );
+    expect(response.status).toBe(200);
+    const { data } = await response.json();
+    expect(data.canSelectEntry).toBe(false);
+    expect(data.url).toContain("/index.html");
+    await Share.update({ internalEnabled: false }, { where: { id: share.id } });
+    const denied = await server.get("/api/attachmentPreviews.authorize", {
+      headers: { "X-Preview-URI": new URL(data.url).pathname },
+    });
+    expect(denied.status).toBe(403);
   });
 
   it("rejects an expired session and encoded traversal", async () => {
