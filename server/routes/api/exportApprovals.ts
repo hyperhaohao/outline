@@ -1,3 +1,4 @@
+import { afterCommit } from "@server/storage/transaction";
 import Router from "@koa/router";
 import { z } from "zod";
 import { Op, type WhereOptions } from "sequelize";
@@ -381,7 +382,7 @@ for (const action of [
             { state: FileOperationState.Creating, error: null },
             { transaction: ctx.state.transaction }
           );
-          ctx.state.transaction.afterCommit(() => {
+          await afterCommit(ctx.state.transaction, () => {
             void Event.schedule({
               name: "fileOperations.create",
               modelId: operation.id,

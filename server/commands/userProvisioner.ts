@@ -1,5 +1,5 @@
 import type { InferCreationAttributes } from "sequelize";
-import { Op } from "sequelize";
+import { Op, Sequelize } from "sequelize";
 import type { UserRole } from "@shared/types";
 import InviteAcceptedEmail from "@server/emails/templates/InviteAcceptedEmail";
 import {
@@ -23,6 +23,8 @@ import type { DingTalkIdentity } from "@server/security/dingTalkIdentity";
 type UserProvisionerResult = {
   user: User;
   isNewUser: boolean;
+  /** Whether this sign-in accepted an existing invite. */
+  isInvite: boolean;
   authentication: UserAuthentication | null;
 };
 
@@ -163,6 +165,7 @@ export default async function userProvisioner(
         user,
         authentication: auth,
         isNewUser: false,
+        isInvite: false,
       };
     }
 
@@ -177,9 +180,12 @@ export default async function userProvisioner(
   const existingUser = await User.scope(["withTeam"]).findOne({
     where: {
       // Email from auth providers may be capitalized
-      email: {
-        [Op.iLike]: email,
-      },
+      [Op.and]: [
+        Sequelize.where(
+          Sequelize.fn("lower", Sequelize.col("email")),
+          email.toLowerCase()
+        ),
+      ],
       teamId,
     },
   });
@@ -258,6 +264,7 @@ export default async function userProvisioner(
       user: existingUser,
       authentication: userAuth,
       isNewUser: isInvite,
+      isInvite,
     };
   } else if (!authentication && !team?.allowedDomains.length) {
     // There's no existing invite or user that matches the external auth email
@@ -313,6 +320,7 @@ export default async function userProvisioner(
       user,
       authentication: user.authentications[0],
       isNewUser: true,
+      isInvite: false,
     };
   } catch (err) {
     await transaction.rollback();

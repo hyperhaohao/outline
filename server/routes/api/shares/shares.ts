@@ -1,5 +1,4 @@
 import Router from "@koa/router";
-import { isUndefined } from "es-toolkit/compat";
 import type { FindOptions, WhereAttributeHash, WhereOptions } from "sequelize";
 import { Op } from "sequelize";
 import { randomString } from "@shared/random";
@@ -55,12 +54,12 @@ router.post(
   async (ctx: APIContext<T.SharesInfoReq>) => {
     const { id, collectionId, documentId } = ctx.input.body;
     const { user } = ctx.state.auth;
-    const teamFromCtx = await getTeamFromContext(ctx, {
-      includeOAuthState: false,
-    });
 
     // only public link loads will send "id".
     if (id) {
+      const teamFromCtx = await getTeamFromContext(ctx, {
+        includeOAuthState: false,
+      });
       let { share, sharedTree, collection, document } = await loadPublicShare({
         user: ctx.state.auth?.user,
         authenticationType: ctx.state.auth?.type,
@@ -72,12 +71,12 @@ router.post(
 
       // reload with membership scope if user is authenticated
       if (user) {
-        collection = collection
-          ? await Collection.findByPk(collection.id, { userId: user.id })
-          : null;
-        document = document
-          ? await Document.findByPk(document.id, { userId: user.id })
-          : null;
+        [collection, document] = await Promise.all([
+          collection
+            ? Collection.findByPk(collection.id, { userId: user.id })
+            : null,
+          document ? Document.findByPk(document.id, { userId: user.id }) : null,
+        ]);
       }
 
       const team = teamFromCtx?.id === share.teamId ? teamFromCtx : share.team;
@@ -215,18 +214,14 @@ router.post(
           required: false,
         },
         {
-          model: Document,
+          // Memberships are needed to compute the share policies.
+          model: Document.scope([
+            "defaultScope",
+            { method: ["withMembership", user.id] },
+          ]),
           required: false,
           paranoid: true,
           as: "document",
-          include: [
-            {
-              model: Collection.scope({
-                method: ["withMembership", user.id],
-              }),
-              as: "collection",
-            },
-          ],
         },
         {
           model: User,
@@ -278,6 +273,7 @@ router.post(
       allowSubscriptions,
       showLastUpdated,
       showTOC,
+      expiresAt,
     } = ctx.input.body;
     const { user } = ctx.state.auth;
     authorize(user, "createShare", user.team);
@@ -355,6 +351,8 @@ router.post(
         allowSubscriptions: false,
         showLastUpdated,
         showTOC,
+        expiresAt:
+          expiresAt === undefined ? user.team.defaultShareExpiresAt : expiresAt,
         urlId,
       },
     });
@@ -401,6 +399,7 @@ router.post(
       allowSubscriptions,
       showLastUpdated,
       showTOC,
+      expiresAt,
       title,
       iconUrl,
     } = ctx.input.body;
@@ -443,7 +442,11 @@ router.post(
       share.includeChildDocuments = !!share.collectionId;
     }
 
-    if (!isUndefined(urlId)) {
+    if (expiresAt !== undefined) {
+      share.expiresAt = expiresAt;
+    }
+
+    if (urlId !== undefined) {
       share.urlId = urlId;
     }
 
@@ -460,11 +463,11 @@ router.post(
       share.showTOC = showTOC;
     }
 
-    if (!isUndefined(title)) {
+    if (title !== undefined) {
       share.title = title || null;
     }
 
-    if (!isUndefined(iconUrl)) {
+    if (iconUrl !== undefined) {
       share.iconUrl = iconUrl || null;
     }
 

@@ -53,7 +53,7 @@ describe("实时角色通知刷新当前认证信息", () => {
     container.remove();
   });
 
-  test.each(["users.promote", "users.demote"])(
+  it.each(["users.promote", "users.demote"])(
     "%s 先刷新用户角色再刷新文档集",
     async (name) => {
       const handler = handlers.get(name);
@@ -69,7 +69,7 @@ describe("实时角色通知刷新当前认证信息", () => {
     }
   );
 
-  test("其他用户的通知不会刷新当前会话", async () => {
+  it("其他用户的通知不会刷新当前会话", async () => {
     await act(async () => {
       await handlers.get("users.demote")?.({ id: "another-user" });
     });

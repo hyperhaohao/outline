@@ -12,6 +12,7 @@ import { SplitView } from "~/components/SplitView";
 import WebsocketProvider from "~/components/WebsocketProvider";
 import useCurrentTeam from "~/hooks/useCurrentTeam";
 import useCurrentUser from "~/hooks/useCurrentUser";
+import { useLocationSelector } from "~/hooks/useLocationSelector";
 import usePolicy from "~/hooks/usePolicy";
 import useQueryNotices from "~/hooks/useQueryNotices";
 import useKeyboardShortcutsQuery from "~/hooks/useKeyboardShortcutsQuery";
@@ -30,6 +31,7 @@ import {
 } from "~/utils/routeHelpers";
 import env from "~/env";
 
+const AttachmentPreview = lazy(() => import("~/scenes/AttachmentPreview"));
 const SettingsRoutes = lazy(() => import("./settings"));
 const Debug = lazy(() => import("~/scenes/Developer/Debug"));
 const Changesets = lazy(() => import("~/scenes/Developer/Changesets"));
@@ -57,6 +59,9 @@ function AuthenticatedRoutes() {
   const user = useCurrentUser();
   const can = usePolicy(team);
   const history = useHistory();
+  const isAttachmentPreview = useLocationSelector(
+    (location) => location.pathname === "/attachment-preview"
+  );
 
   // Warm the editor chunks alongside the scene chunk so a document can render
   // as soon as its data arrives.
@@ -70,6 +75,14 @@ function AuthenticatedRoutes() {
     }
     // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  if (isAttachmentPreview) {
+    return (
+      <Suspense fallback={null}>
+        <AttachmentPreview />
+      </Suspense>
+    );
+  }
 
   return (
     <WebsocketProvider>

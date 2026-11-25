@@ -167,10 +167,12 @@ export class Environment {
   );
 
   /**
-   * Database connection pool configuration.
+   * Database connection pool configuration. At least two connections are
+   * needed, as some operations query outside of a transaction they hold open.
    */
   @IsNumber()
   @IsOptional()
+  @Min(2)
   public DATABASE_CONNECTION_POOL_MAX = this.toOptionalNumber(
     environment.DATABASE_CONNECTION_POOL_MAX
   );
@@ -229,6 +231,18 @@ export class Environment {
   @Min(1000)
   public REDIS_UNAVAILABLE_TIMEOUT = parseInt(
     environment.REDIS_UNAVAILABLE_TIMEOUT || "300000",
+    10
+  );
+
+  /**
+   * The timeout in milliseconds for a command on the redis connection used for
+   * ephemeral data such as caches, locks and rate limits, after which the
+   * command fails.
+   */
+  @IsNumber()
+  @Min(100)
+  public REDIS_EPHEMERAL_COMMAND_TIMEOUT = parseInt(
+    environment.REDIS_EPHEMERAL_COMMAND_TIMEOUT || "500",
     10
   );
 
@@ -728,9 +742,17 @@ export class Environment {
   public AWS_S3_UPLOAD_METHOD =
     this.toOptionalString(environment.AWS_S3_UPLOAD_METHOD) ?? "post";
 
-  /**
-   * Which file storage system to use
-   */
+  /** Isolated browser origin serving derived attachment websites. */
+  public RUIMA_PREVIEW_ORIGIN = this.toOptionalString(
+    environment.RUIMA_PREVIEW_ORIGIN
+  );
+
+  /** Shared derived website directory, mounted read-only into Nginx. */
+  public RUIMA_PREVIEW_ROOT =
+    this.toOptionalString(environment.RUIMA_PREVIEW_ROOT) ??
+    "/var/lib/outline/data/ruima-previews";
+
+  /** Which file storage system to use. */
   @IsIn(["local", "s3"])
   public FILE_STORAGE = this.toOptionalString(environment.FILE_STORAGE) ?? "s3";
 
@@ -832,6 +854,16 @@ export class Environment {
   @IsBoolean()
   public OAUTH_DISABLE_DCR = this.toBoolean(
     environment.OAUTH_DISABLE_DCR ?? "false"
+  );
+
+  /**
+   * Whether to disable OAuth Client ID Metadata Documents (CIMD). When set to
+   * true, clients must use Dynamic Client Registration instead. Use this when
+   * the server cannot fetch metadata documents from client hosts.
+   */
+  @IsBoolean()
+  public OAUTH_DISABLE_CIMD = this.toBoolean(
+    environment.OAUTH_DISABLE_CIMD ?? "false"
   );
 
   /**

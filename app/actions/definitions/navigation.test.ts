@@ -50,7 +50,7 @@ describe("官方导航动作在菜单和命令搜索中使用相同规则", () =
     });
   });
 
-  test.each([UserRole.Admin, UserRole.Member, UserRole.Viewer, UserRole.Guest])(
+  it.each([UserRole.Admin, UserRole.Member, UserRole.Viewer, UserRole.Guest])(
     "%s 的菜单和命令搜索保持一致",
     (role) => {
       const user = stores.users.add({ id: "navigation-official-links", role });
@@ -70,7 +70,7 @@ describe("官方导航动作在菜单和命令搜索中使用相同规则", () =
     }
   );
 
-  test("同一动作上下文在降权或退出后不残留官方动作", () => {
+  it("同一动作上下文在降权或退出后不残留官方动作", () => {
     const user = stores.users.add({
       id: "navigation-transition",
       role: UserRole.Admin,

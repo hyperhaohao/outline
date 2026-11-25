@@ -1,3 +1,7 @@
+import {
+  isWebsiteAttachment,
+  websiteAttachmentPreviewUrl,
+} from "../queries/isWebsiteAttachment";
 import type Token from "markdown-it/lib/token.mjs";
 import { DownloadIcon } from "outline-icons";
 import type {
@@ -134,6 +138,10 @@ export default class Attachment extends Node {
   component = (props: ComponentProps) => {
     const { embedsDisabled } = this.editor.props;
     const { isSelected, isEditable, node } = props;
+    const websiteUrl = isWebsiteAttachment(node)
+      ? websiteAttachmentPreviewUrl(node, this.editor.props.id)
+      : undefined;
+    const isHTMLWebsite = /\.html?$/i.test(node.attrs.title ?? "");
     const context =
       node.attrs.href || node.attrs.size ? (
         bytesToHumanReadable(node.attrs.size || "0")
@@ -152,25 +160,36 @@ export default class Attachment extends Node {
         {...props}
       />
     ) : (
-      <Widget
-        icon={<FileExtension title={node.attrs.title} />}
-        href={node.attrs.href}
-        title={node.attrs.title}
-        onMouseDown={this.handleSelect(props)}
-        onDoubleClick={() => {
-          this.editor.commands.downloadAttachment();
-        }}
-        onClick={(event) => {
-          if (isEditable) {
-            event.preventDefault();
-            event.stopPropagation();
-          }
-        }}
-        context={context}
-        isSelected={isSelected}
-      >
-        {node.attrs.href && !isEditable && <DownloadIcon size={20} />}
-      </Widget>
+      <div>
+        <Widget
+          icon={<FileExtension title={node.attrs.title} />}
+          href={(isHTMLWebsite && websiteUrl) || node.attrs.href}
+          title={node.attrs.title}
+          onMouseDown={this.handleSelect(props)}
+          onDoubleClick={() => {
+            if (isHTMLWebsite && websiteUrl) {
+              window.open(websiteUrl, "_blank", "noopener,noreferrer");
+            } else {
+              this.editor.commands.downloadAttachment();
+            }
+          }}
+          onClick={(event) => {
+            if (isEditable) {
+              event.preventDefault();
+              event.stopPropagation();
+            }
+          }}
+          context={context}
+          isSelected={isSelected}
+        >
+          {node.attrs.href && !isEditable && <DownloadIcon size={20} />}
+        </Widget>
+        {websiteUrl && !isHTMLWebsite && (
+          <a href={websiteUrl} target="_blank" rel="noopener noreferrer">
+            预览网页
+          </a>
+        )}
+      </div>
     );
   };
 

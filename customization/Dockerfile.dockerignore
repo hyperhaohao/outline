@@ -25,3 +25,7 @@
 !customization/
 !customization/legacy-personal-spaces.cjs
 !customization/dingtalk-identity-backfill.cjs
+
+!public/
+!public/**
+!server/migrations/**

@@ -39,7 +39,7 @@ describe("版本查询仅对管理员执行", () => {
     container.remove();
   });
 
-  test("非管理员不渲染链接，也不发送安装信息请求", async () => {
+  it("非管理员不渲染链接，也不发送安装信息请求", async () => {
     await act(async () => {
       root.render(<Version />);
     });
@@ -47,7 +47,7 @@ describe("版本查询仅对管理员执行", () => {
     expect(client.post).not.toHaveBeenCalled();
   });
 
-  test("管理员正常查询，随后降权隐藏整个组件", async () => {
+  it("管理员正常查询，随后降权隐藏整个组件", async () => {
     runInAction(() => {
       auth.user.isAdmin = true;
     });
@@ -66,7 +66,7 @@ describe("版本查询仅对管理员执行", () => {
     expect(container.querySelector("a")).toBeNull();
   });
 
-  test("刷新身份期间不发送查询", async () => {
+  it("刷新身份期间不发送查询", async () => {
     runInAction(() => {
       auth.user.isAdmin = true;
       auth.isFetching = true;

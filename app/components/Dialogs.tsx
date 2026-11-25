@@ -1,5 +1,6 @@
 import { observer } from "mobx-react";
-import { Suspense } from "react";
+import { Suspense, useEffect } from "react";
+import { useHistory } from "react-router-dom";
 import useStores from "~/hooks/useStores";
 import { useComputed } from "~/hooks/useComputed";
 import lazyWithRetry from "@shared/utils/lazyWithRetry";
@@ -10,8 +11,23 @@ const Modal = lazyWithRetry(() => import("~/components/Modal"));
 
 function Dialogs() {
   const { dialogs } = useStores();
+  const history = useHistory();
   const { guide } = dialogs;
   const modals = useComputed(() => [...dialogs.modalStack]);
+
+  // Close open modals when navigating to another page.
+  useEffect(() => {
+    let pathname = history.location.pathname;
+
+    return history.listen((location) => {
+      if (location.pathname === pathname) {
+        return;
+      }
+      pathname = location.pathname;
+      dialogs.modalStack.forEach((modal) => modal.onClose?.());
+      dialogs.closeAllModals();
+    });
+  }, [dialogs, history]);
 
   return (
     <DialogProvider>

@@ -5,7 +5,7 @@ import stores from "~/stores";
 import { canShowOfficialLinks } from "./officialLinks";
 
 describe("官方入口显示策略", () => {
-  test.each([UserRole.Admin, UserRole.Member, UserRole.Viewer, UserRole.Guest])(
+  it.each([UserRole.Admin, UserRole.Member, UserRole.Viewer, UserRole.Guest])(
     "按工作区角色 %s 判断，集合权限不参与判断",
     (role) => {
       const user = new User({ id: "official-links-user", role }, stores.users);
@@ -15,13 +15,13 @@ describe("官方入口显示策略", () => {
     }
   );
 
-  test("认证未就绪时不使用缓存的管理员身份", () => {
+  it("认证未就绪时不使用缓存的管理员身份", () => {
     expect(
       canShowOfficialLinks({ user: { isAdmin: true }, isFetching: true })
     ).toBe(false);
   });
 
-  test("仅公共页面显式保留匿名入口", () => {
+  it("仅公共页面显式保留匿名入口", () => {
     const auth = { isFetching: false };
     expect(canShowOfficialLinks(auth)).toBe(false);
     expect(canShowOfficialLinks(auth, { allowAnonymous: true })).toBe(true);
@@ -30,7 +30,7 @@ describe("官方入口显示策略", () => {
     ).toBe(false);
   });
 
-  test("公共页面上的已登录非管理员同样隐藏", () => {
+  it("公共页面上的已登录非管理员同样隐藏", () => {
     expect(
       canShowOfficialLinks(
         { user: { isAdmin: false }, isFetching: false },
@@ -39,7 +39,7 @@ describe("官方入口显示策略", () => {
     ).toBe(false);
   });
 
-  test("角色变更会使订阅者立即重新计算", () => {
+  it("角色变更会使订阅者立即重新计算", () => {
     const user = new User(
       { id: "official-links-transition", role: UserRole.Admin },
       stores.users

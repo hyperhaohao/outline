@@ -14,7 +14,9 @@ vi.mock("~/hooks/useStores", () => ({ default: () => ({ auth }) }));
 vi.mock("~/components/PageTitle", () => ({ default: () => null }));
 vi.mock("~/components/Button", () => ({
   default: ({ children, onClick }: ButtonHTMLAttributes<HTMLButtonElement>) => (
-    <button onClick={onClick}>{children}</button>
+    <button type="button" onClick={onClick}>
+      {children}
+    </button>
   ),
 }));
 
@@ -52,7 +54,7 @@ describe("错误页面的官方反馈入口", () => {
     vi.restoreAllMocks();
   });
 
-  test.each([
+  it.each([
     { label: "管理员", user: { isAdmin: true }, loading: false, visible: true },
     {
       label: "非管理员",
