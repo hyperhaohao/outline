@@ -184,6 +184,15 @@ export default class Attachment extends Node {
         >
           {node.attrs.href && !isEditable && <DownloadIcon size={20} />}
         </Widget>
+        {isHTMLWebsite && node.attrs.href && (
+          <a
+            href={sanitizeUrl(node.attrs.href)}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            下载原文件
+          </a>
+        )}
         {websiteUrl && !isHTMLWebsite && (
           <a href={websiteUrl} target="_blank" rel="noopener noreferrer">
             预览网页
