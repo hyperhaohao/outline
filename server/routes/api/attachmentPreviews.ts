@@ -81,7 +81,9 @@ async function readSession(token: string) {
     throw AuthorizationError("网页预览已过期，请回到知识库刷新预览");
   }
   const session = sessionSchema.parse(JSON.parse(raw));
-  const user = await User.findByPk(session.userId, { rejectOnEmpty: true });
+  const user = await User.scope("withTeam").findByPk(session.userId, {
+    rejectOnEmpty: true,
+  });
   if (
     user.teamId !== session.teamId ||
     previewIdentityVersion(user) !== session.identityVersion

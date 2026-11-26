@@ -6,6 +6,7 @@ import { DocumentHelper } from "@server/models/helpers/DocumentHelper";
 import { ProsemirrorHelper } from "@server/models/helpers/ProsemirrorHelper";
 import { authorize } from "@server/policies";
 import { AuthenticationType } from "@shared/types";
+import { authorizePersonalAttachment } from "./personalAccess";
 
 /** Resource identity is fixed in the session; caller supplied paths never choose a document. */
 export interface PreviewResource {
@@ -59,6 +60,11 @@ export async function authorizeAttachmentPreview(
   );
   if (!ids.includes(attachment.id)) {
     throw NotFoundError();
+  }
+  // A copied reference cannot grant access to another person's source attachment.
+  // A valid share of the source document has already been checked above.
+  if (attachment.documentId && attachment.documentId !== document.id) {
+    await authorizePersonalAttachment(user, attachment);
   }
   return { attachment, document };
 }

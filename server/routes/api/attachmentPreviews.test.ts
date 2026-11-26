@@ -2,9 +2,12 @@ import os from "node:os";
 import path from "node:path";
 import fs from "fs-extra";
 import env from "@server/env";
-import { Share } from "@server/models";
+import { Share, Team } from "@server/models";
 import Redis from "@server/storage/redis";
-import { attachmentPreviewVersion } from "@server/security/attachmentPreviews";
+import {
+  attachmentPreviewVersion,
+  previewIdentityVersion,
+} from "@server/security/attachmentPreviews";
 import {
   buildAttachment,
   buildDocument,
@@ -137,7 +140,49 @@ describe("attachment preview HTTP boundary", () => {
     expect(expired.status).toBe(403);
   });
 
-  it("invalidates resources after the reader is suspended or the attachment changes", async () => {
+  it("rejects copied personal references even with a ready cache or previously issued session", async () => {
+    const { user, attachment } = await fixture();
+    const reader = await buildUser({ teamId: user.teamId });
+    const collection = await buildPersonalCollection(reader);
+    const copied = await buildDocument({
+      teamId: user.teamId,
+      userId: reader.id,
+      collectionId: collection.id,
+      text: `[copied.html](${attachment.redirectUrl})`,
+    });
+    const denied = await server.post(
+      "/api/attachmentPreviews.prepare",
+      reader,
+      {
+        body: { id: attachment.id, documentId: copied.id },
+      }
+    );
+    expect(denied.status).toBe(403);
+    const token = "b".repeat(64);
+    await Redis.defaultClient.set(
+      `ruima:preview:session:${token}`,
+      JSON.stringify({
+        id: attachment.id,
+        documentId: copied.id,
+        userId: reader.id,
+        teamId: reader.teamId,
+        identityVersion: previewIdentityVersion(reader),
+        version: attachmentPreviewVersion(attachment),
+        digest: "a".repeat(64),
+      }),
+      "EX",
+      600
+    );
+    const previousSession = await server.get(
+      "/api/attachmentPreviews.authorize",
+      {
+        headers: { "X-Preview-URI": `/p/${token}/index.html` },
+      }
+    );
+    expect(previousSession.status).toBe(403);
+  });
+
+  it("rechecks reader and workspace suspension as well as attachment changes", async () => {
     const { user, attachment } = await fixture();
     const response = await server.post(
       "/api/attachmentPreviews.prepare",
@@ -145,6 +190,21 @@ describe("attachment preview HTTP boundary", () => {
       { body: { id: attachment.id } }
     );
     const { data } = await response.json();
+    const authorizeUrl = () =>
+      server.get("/api/attachmentPreviews.authorize", {
+        headers: { "X-Preview-URI": new URL(data.url).pathname },
+      });
+    await user.update({ suspendedAt: new Date() });
+    expect((await authorizeUrl()).status).toBe(403);
+    await user.update({ suspendedAt: null });
+    expect((await authorizeUrl()).status).toBe(204);
+    await Team.update(
+      { suspendedAt: new Date() },
+      { where: { id: user.teamId } }
+    );
+    expect((await authorizeUrl()).status).toBe(403);
+    await Team.update({ suspendedAt: null }, { where: { id: user.teamId } });
+    expect((await authorizeUrl()).status).toBe(204);
     await attachment.update({ size: Number(attachment.size) + 1 });
     expect(
       (

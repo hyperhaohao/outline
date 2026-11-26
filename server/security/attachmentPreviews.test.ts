@@ -58,6 +58,29 @@ describe("website preview authorization", () => {
     ).rejects.toThrow();
   });
 
+  it("does not grant another person's personal attachment through a copied reference", async () => {
+    const { other, attachment, team } = await fixture();
+    const collection = await buildPersonalCollection(other);
+    const copied = await buildDocument({
+      teamId: team.id,
+      userId: other.id,
+      collectionId: collection.id,
+      text: `[copied.html](${attachment.redirectUrl})`,
+    });
+    const original = await server.get(
+      `/api/attachments.redirect?id=${attachment.id}`,
+      other,
+      { redirect: "manual" }
+    );
+    expect(original.status).toBe(403);
+    await expect(
+      authorizeAttachmentPreview(other, {
+        id: attachment.id,
+        documentId: copied.id,
+      })
+    ).rejects.toThrow();
+  });
+
   it("rejects Guest, suspended users and foreign workspace users", async () => {
     const { owner, team, attachment } = await fixture();
     const guest = await buildUser({ teamId: team.id, role: UserRole.Guest });
