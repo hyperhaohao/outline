@@ -14,7 +14,6 @@ import Flex from "~/components/Flex";
 import NudeButton from "~/components/NudeButton";
 import Scrollable from "~/components/Scrollable";
 import Text from "~/components/Text";
-import useCurrentTeam from "~/hooks/useCurrentTeam";
 import useCurrentUser from "~/hooks/useCurrentUser";
 import useMaxHeight from "~/hooks/useMaxHeight";
 import usePolicy from "~/hooks/usePolicy";
@@ -62,9 +61,6 @@ export const AccessControlList = observer(
     const usersInCollection = useUsersInCollection(collection);
     const user = useCurrentUser();
     const { groupMemberships, users } = useStores();
-    const collectionSharingDisabled = document.collection?.sharing === false;
-    const team = useCurrentTeam();
-    const can = usePolicy(document);
     const canCollection = usePolicy(collection);
     const documentId = document.id;
     const ownerId = document.ownerId;
@@ -215,7 +211,7 @@ export const AccessControlList = observer(
             </>
           )}
         </ScrollableContainer>
-        {team.sharing && can.share && !collectionSharingDisabled && visible && (
+        {visible && (
           <Sticky>
             {document.members.length ? <Separator /> : null}
             <PublicAccess

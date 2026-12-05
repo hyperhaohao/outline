@@ -24,9 +24,16 @@ export default function presentShare(share: Share, options: Options = {}) {
     documentId: share.documentId,
     documentTitle: share.document?.title,
     documentUrl: share.document?.url,
-    published: false,
+    published:
+      share.audience === "public" &&
+      share.publicAccessVersion === 1 &&
+      share.published,
     audience: share.audience,
-    enabled: share.internalEnabled,
+    publicAccessVersion: share.publicAccessVersion,
+    enabled:
+      share.audience === "public"
+        ? share.publicAccessVersion === 1 && share.published
+        : share.internalEnabled,
     url: share.canonicalUrl,
     urlId: share.urlId,
     ...(options.isPublic || !share.user

@@ -145,6 +145,11 @@ class Share extends IdModel<
   @Column(DataType.STRING)
   audience: "public" | "workspace";
 
+  /** Explicit administrator publication; legacy links are never implicitly reactivated. */
+  @Default(0)
+  @Column(DataType.INTEGER)
+  publicAccessVersion: number;
+
   /** 内部链接开关独立于历史published字段。 */
   @Default(false)
   @Column(DataType.BOOLEAN)
@@ -354,6 +359,8 @@ class Share extends IdModel<
       where: {
         teamId,
         published: true,
+        audience: "public",
+        publicAccessVersion: 1,
         revokedAt: { [Op.is]: null },
         [column]: values,
       },

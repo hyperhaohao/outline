@@ -38,6 +38,10 @@ export interface AuditOperation {
   transferId?: string;
   phase?: string;
   documentVersions?: { id: string; revision: number; updatedAt: string }[];
+  shareId?: string;
+  sharePublished?: boolean;
+  includeChildDocuments?: boolean;
+  expiresAt?: string | null;
 }
 
 /** 从可信的认证状态生成审计身份；追踪编号只能由服务端生成。 */
@@ -109,6 +113,10 @@ export async function recordAudit(
           credentialId: identity.credentialId,
           clientId: identity.clientId,
           documentVersions: operation.documentVersions?.slice(0, 10000),
+          shareId: operation.shareId,
+          sharePublished: operation.sharePublished,
+          includeChildDocuments: operation.includeChildDocuments,
+          expiresAt: operation.expiresAt,
           fileOperationId: operation.fileOperationId,
           approvalId: operation.approvalId,
           format: operation.format,

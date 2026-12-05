@@ -86,6 +86,10 @@ function DocumentSecurity({
     let active = true;
     setContext(undefined);
     setVerifiedAt(0);
+    if (!user?.id) {
+      return;
+    }
+
     let accessTrace: string | undefined;
     const refresh = async () => {
       try {
@@ -183,7 +187,10 @@ function DocumentSecurity({
     timeZone: "Asia/Shanghai",
     hour12: false,
   });
-  const label = `${currentContext?.name ?? user?.name ?? ""} · ${currentContext?.account ?? user?.email ?? user?.id ?? ""}`;
+  const label =
+    !user && shareId
+      ? "公开分享 · 瑞玛知识库"
+      : `${currentContext?.name ?? user?.name ?? ""} · ${currentContext?.account ?? user?.email ?? user?.id ?? ""}`;
   useLayoutEffect(() => {
     const currentToken = token.current;
     securityStore.set(currentToken, {
@@ -211,7 +218,11 @@ function DocumentSecurity({
                 </span>
               )}
               <span>{stamp} 北京时间</span>
-              <span>{securityStore.traces || "访问审计暂不可用"}</span>
+              <span>
+                {user
+                  ? securityStore.traces || "访问审计暂不可用"
+                  : "匿名只读访问"}
+              </span>
             </Tile>
           ))}
         </Watermark>

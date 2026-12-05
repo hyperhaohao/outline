@@ -665,8 +665,7 @@ function ExportApprovals({ review = false }: { review?: boolean }) {
                   detail.executionState === "complete" && (
                     <a
                       href={
-                        "/api/fileOperations.redirect?id=" +
-                        detail.fileOperationId
+                        "/downloads/file-operation/" + detail.fileOperationId
                       }
                     >
                       下载已批准文件

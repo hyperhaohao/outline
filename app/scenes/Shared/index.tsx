@@ -264,6 +264,14 @@ function SharedScene() {
     );
   }
 
+  if (share.audience === "workspace") {
+    const target = model instanceof Document ? model.path : share.sourcePath;
+    if (target?.startsWith("/") && !target.startsWith("//")) {
+      window.location.replace(target);
+    }
+    return <Loading location={location} />;
+  }
+
   const hasSidebar = !!share.tree?.children.length;
 
   return (

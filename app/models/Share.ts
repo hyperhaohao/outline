@@ -30,6 +30,9 @@ class Share extends Model implements Searchable {
   @observable
   audience: "public" | "workspace";
 
+  @observable
+  publicAccessVersion: number;
+
   @Field
   @observable
   enabled: boolean;

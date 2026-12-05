@@ -55,7 +55,7 @@ export const SharesUpdateSchema = BaseSchema.extend({
     id: z.uuid(),
     includeChildDocuments: z.boolean().optional(),
     published: z.boolean().optional(),
-    audience: z.literal("workspace").optional(),
+    audience: z.enum(["public", "workspace"]).optional(),
     enabled: z.boolean().optional(),
     allowIndexing: z.boolean().optional(),
     allowSubscriptions: z.boolean().optional(),
@@ -88,7 +88,7 @@ export const SharesCreateSchema = BaseSchema.extend({
       collectionId: zodIdType().optional(),
       documentId: zodIdType().optional(),
       published: z.boolean().prefault(false),
-      audience: z.literal("workspace").prefault("workspace"),
+      audience: z.enum(["public", "workspace"]).prefault("public"),
       enabled: z.boolean().prefault(false),
       allowIndexing: z.boolean().optional(),
       allowSubscriptions: z.boolean().optional(),
@@ -101,7 +101,7 @@ export const SharesCreateSchema = BaseSchema.extend({
           error: "must contain only alphanumeric and dashes",
         })
         .optional(),
-      includeChildDocuments: z.boolean().prefault(false),
+      includeChildDocuments: z.boolean().optional(),
     })
     .refine((obj) => !(isEmpty(obj.collectionId) && isEmpty(obj.documentId)), {
       error: "one of collectionId or documentId is required",
@@ -115,6 +115,19 @@ export const SharesCreateSchema = BaseSchema.extend({
 });
 
 export type SharesCreateReq = z.infer<typeof SharesCreateSchema>;
+
+export const SharesPreviewSchema = BaseSchema.extend({
+  body: z
+    .object({
+      documentId: zodIdType().optional(),
+      collectionId: zodIdType().optional(),
+      includeChildDocuments: z.boolean().default(false),
+      offset: z.number().int().min(0).max(10000).default(0),
+    })
+    .refine((input) => !!input.documentId !== !!input.collectionId, {
+      error: "choose one resource",
+    }),
+});
 
 export const SharesRevokeSchema = BaseSchema.extend({
   body: z.object({

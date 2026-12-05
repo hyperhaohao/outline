@@ -1,6 +1,7 @@
 import * as React from "react";
 import { NotificationEventType } from "@shared/types";
 import env from "@server/env";
+import { downloadPath } from "@shared/utils/download";
 import { FileOperation } from "@server/models";
 import NotificationSettingsHelper from "@server/models/helpers/NotificationSettingsHelper";
 import type { EmailProps } from "./BaseEmail";
@@ -62,7 +63,7 @@ export default class ExportSuccessEmail extends BaseEmail<
   }
 
   protected renderAsText({ teamUrl, id }: Props) {
-    const downloadLink = `${teamUrl}/api/fileOperations.redirect?id=${id}`;
+    const downloadLink = `${teamUrl}${downloadPath("file-operation", id)}`;
 
     return `
 ${this.t("Your Data Export")}
@@ -76,7 +77,7 @@ ${downloadLink}
   }
 
   protected render({ id, teamUrl, unsubscribeUrl }: Props) {
-    const downloadLink = `${teamUrl}/api/fileOperations.redirect?id=${id}`;
+    const downloadLink = `${teamUrl}${downloadPath("file-operation", id)}`;
 
     return (
       <EmailTemplate

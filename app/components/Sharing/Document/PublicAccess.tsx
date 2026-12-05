@@ -1,237 +1,28 @@
-import copy from "copy-to-clipboard";
-import { debounce, isEmpty } from "es-toolkit/compat";
-import { observer } from "mobx-react";
-import { CopyIcon, GlobeIcon } from "outline-icons";
-import * as React from "react";
-import { Trans, useTranslation } from "react-i18next";
-import { toast } from "sonner";
-import { useTheme } from "styled-components";
-import { errToString } from "@shared/utils/error";
-import Flex from "@shared/components/Flex";
-import Squircle from "@shared/components/Squircle";
-import { UrlHelper } from "@shared/utils/UrlHelper";
+import type { Ref } from "react";
 import type Document from "~/models/Document";
 import type Share from "~/models/Share";
-import Switch from "~/components/Switch";
-import env from "~/env";
-import usePolicy from "~/hooks/usePolicy";
-import useStores from "~/hooks/useStores";
-import { AvatarSize } from "../../Avatar";
-import CopyToClipboard from "../../CopyToClipboard";
-import NudeButton from "../../NudeButton";
-import { ResizingHeightContainer } from "../../ResizingHeightContainer";
-import Text from "../../Text";
-import Tooltip from "../../Tooltip";
-import { ListItem } from "../components/ListItem";
+import { ShareLinks } from "../components/ShareLinks";
 
-import {
-  DomainPrefix,
-  ShareLinkInput,
-  StyledInfoIcon,
-  UnderlinedLink,
-} from "../components";
-
-type Props = {
-  /** The document to share. */
+/** Internal resource links and administrator-only public publication controls. */
+export default function PublicAccess({
+  document,
+  share,
+  sharedParent,
+  ref,
+}: {
   document: Document;
-  /** The existing share model, if any. */
   share: Share | null | undefined;
-  /** The existing share parent model, if any. */
   sharedParent: Share | null | undefined;
-  /** Ref to the Copy Link button */
-  copyButtonRef?: React.RefObject<HTMLButtonElement>;
+  ref?: Ref<HTMLDivElement>;
   onRequestClose?: () => void;
-  /** Ref to the container element. */
-  ref?: React.Ref<HTMLDivElement>;
-};
-
-function PublicAccess({ document, share, sharedParent, ref }: Props) {
-  const { t } = useTranslation();
-  const { shares } = useStores();
-  const theme = useTheme();
-  const [validationError, setValidationError] = React.useState("");
-  const [urlId, setUrlId] = React.useState(share?.urlId);
-  const inputRef = React.useRef<HTMLInputElement>(null);
-  const can = usePolicy(share);
-  const documentAbilities = usePolicy(document);
-  const canPublish = share ? can.update : documentAbilities.share;
-  const [creating, setCreating] = React.useState(false);
-
-  React.useEffect(() => {
-    setUrlId(share?.urlId);
-  }, [share?.urlId]);
-
-  const handlePublishedChange = React.useCallback(
-    async (checked: boolean) => {
-      try {
-        if (checked && !share) {
-          setCreating(true);
-          const newShare = await shares.create({
-            type: "document",
-            documentId: document.id,
-            published: false,
-            audience: "workspace",
-            enabled: true,
-          });
-          copy(newShare.url);
-          toast.success(t("内部分享链接已复制，收件人须登录瑞玛知识库"));
-        } else if (share) {
-          await share.save({ enabled: checked });
-          if (checked) {
-            copy(share.url);
-            toast.success(t("内部分享链接已复制，收件人须登录瑞玛知识库"));
-          }
-        }
-      } catch (err) {
-        toast.error(errToString(err));
-      } finally {
-        setCreating(false);
-      }
-    },
-    [t, share, shares, document]
-  );
-
-  const handleUrlChange = React.useMemo(
-    () =>
-      debounce(async (ev) => {
-        if (!share) {
-          return;
-        }
-
-        const val = ev.target.value;
-        setUrlId(val);
-        if (val && !UrlHelper.SHARE_URL_SLUG_REGEX.test(val)) {
-          setValidationError(
-            t("Only lowercase letters, digits and dashes allowed")
-          );
-        } else {
-          setValidationError("");
-          if (share.urlId !== val) {
-            try {
-              await share.save({
-                urlId: isEmpty(val) ? null : val,
-              });
-            } catch (err) {
-              const message = errToString(err);
-              if (message.includes("must be unique")) {
-                setValidationError(t("Sorry, this link has already been used"));
-              }
-            }
-          }
-        }
-      }, 500),
-    [t, share]
-  );
-
-  const handleCopied = React.useCallback(() => {
-    toast.success(t("内部分享链接已复制，收件人须登录瑞玛知识库"));
-  }, [t]);
-
-  const shareUrl =
-    sharedParent?.url && !document.isDraft
-      ? `${sharedParent.url}${document.path}`
-      : (share?.url ?? "");
-
-  const copyButton = (
-    <Tooltip content={t("复制内部分享链接")}>
-      <CopyToClipboard text={shareUrl} onCopy={handleCopied}>
-        <NudeButton type="button" disabled={!share} style={{ marginRight: 3 }}>
-          <CopyIcon color={theme.placeholder} size={18} />
-        </NudeButton>
-      </CopyToClipboard>
-    </Tooltip>
-  );
-
+}) {
   return (
-    <div ref={ref}>
-      <ListItem
-        title={t("内部分享")}
-        subtitle={
-          <>
-            {sharedParent && !document.isDraft ? (
-              sharedParent.collectionId ? (
-                <Trans
-                  defaults="Anyone with the link can access because the containing collection, <link>{{ sourceTitle }}</link>, is shared"
-                  values={{ sourceTitle: sharedParent.sourceTitle }}
-                  components={{
-                    link: (
-                      <UnderlinedLink
-                        to={`/collection/${sharedParent.collectionId}`}
-                      />
-                    ),
-                  }}
-                />
-              ) : (
-                <Trans
-                  defaults="Anyone with the link can access because the parent document, <link>{{ sourceTitle }}</link>, is shared"
-                  values={{ sourceTitle: sharedParent.sourceTitle }}
-                  components={{
-                    link: (
-                      <UnderlinedLink to={`/doc/${sharedParent.documentId}`} />
-                    ),
-                  }}
-                />
-              )
-            ) : (
-              t("同一瑞玛工作区的有效员工登录后，凭链接只读查看")
-            )}
-          </>
-        }
-        image={
-          <Squircle color={theme.text} size={AvatarSize.Medium}>
-            <GlobeIcon color={theme.background} size={18} />
-          </Squircle>
-        }
-        actions={
-          sharedParent && !document.isDraft ? null : (
-            <Switch
-              aria-label={t("允许瑞玛员工登录后查看")}
-              checked={share?.enabled ?? false}
-              onChange={handlePublishedChange}
-              disabled={!canPublish || creating}
-              width={26}
-              height={14}
-            />
-          )
-        }
-      />
-
-      <ResizingHeightContainer>
-        {sharedParent?.enabled && !document.isDraft ? (
-          <ShareLinkInput type="text" disabled defaultValue={shareUrl}>
-            {copyButton}
-          </ShareLinkInput>
-        ) : share?.enabled ? (
-          <Flex align="center" gap={2}>
-            <ShareLinkInput
-              type="text"
-              ref={inputRef}
-              placeholder={share?.id}
-              onChange={handleUrlChange}
-              error={validationError}
-              defaultValue={urlId}
-              prefix={
-                <DomainPrefix onClick={() => inputRef.current?.focus()}>
-                  {env.URL.replace(/https?:\/\//, "") + "/s/"}
-                </DomainPrefix>
-              }
-            >
-              {copyButton}
-            </ShareLinkInput>
-          </Flex>
-        ) : null}
-
-        {share?.enabled && !share.includeChildDocuments ? (
-          <Text as="p" type="tertiary" size="xsmall">
-            <StyledInfoIcon color={theme.textTertiary} />
-            <span>
-              {t("此链接仅分享当前文档，不包含下级文档。收件人须登录后查看。")}
-            </span>
-          </Text>
-        ) : null}
-      </ResizingHeightContainer>
-    </div>
+    <ShareLinks
+      key={`${document.id}:${share?.id ?? "new"}`}
+      ref={ref}
+      resource={document}
+      share={share}
+      inherited={sharedParent}
+    />
   );
 }
-
-export default observer(PublicAccess);

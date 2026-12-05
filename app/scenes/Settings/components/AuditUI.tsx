@@ -62,6 +62,9 @@ export const formatLabels: Record<string, string> = {
   pdf: "PDF",
 };
 const operationLabels: Record<string, string> = {
+  "shares.create": "发布公开分享",
+  "shares.update": "调整公开分享",
+  "shares.revoke": "撤销分享链接",
   "export.create": "创建导出任务",
   "export.execute": "生成导出文件",
   "export.download": "下载文件",

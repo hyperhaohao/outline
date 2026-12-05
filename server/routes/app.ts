@@ -330,23 +330,6 @@ export const renderShare = async (ctx: Context, next: Next) => {
   const collectionSlug = ctx.params.collectionSlug;
   const documentSlug = ctx.params.documentSlug;
 
-  if (!ctx.state.auth?.user) {
-    let title: string | undefined;
-    try {
-      const team = await getTeamFromContext(ctx, { includeOAuthState: false });
-      title = await loadSharePreviewTitle({
-        id: shareId,
-        collectionId: collectionSlug,
-        documentId: documentSlug,
-        teamId: team?.id,
-      });
-    } catch (_err) {
-      // 失效、撤权或不可查询时只显示公司品牌，不返回旧名称。
-      title = undefined;
-    }
-    return renderApp(ctx, next, { title });
-  }
-
   // The response depends on the Accept header, caches must key on it.
   ctx.vary("Accept");
 
@@ -372,6 +355,11 @@ export const renderShare = async (ctx: Context, next: Next) => {
     document = result.document;
     sharedTree = result.sharedTree;
 
+    if (share.audience === "workspace") {
+      ctx.redirect(document?.path ?? collection?.path ?? "/");
+      return;
+    }
+
     if (isUUID(shareId) && share?.urlId) {
       // Redirect temporarily because the url slug
       // can be modified by the user at any time
@@ -395,8 +383,34 @@ export const renderShare = async (ctx: Context, next: Next) => {
         : undefined,
     ]);
   } catch (_err) {
-    // If the share or document does not exist, return a 404.
+    if (!ctx.state.auth?.user) {
+      let title: string | undefined;
+      try {
+        const team = await getTeamFromContext(ctx, {
+          includeOAuthState: false,
+        });
+        title = await loadSharePreviewTitle({
+          id: shareId,
+          documentId: documentSlug,
+          collectionId: collectionSlug,
+          teamId: team?.id,
+        });
+      } catch {
+        title = undefined;
+      }
+      return renderApp(ctx, next, { title });
+    }
     ctx.status = 404;
+  }
+
+  if (share?.audience === "public") {
+    return renderApp(ctx, next, {
+      title: document?.title ?? collection?.name,
+      description: "瑞玛知识库 公司统一的权威的知识门户",
+      isShare: true,
+      rootShareId,
+      allowIndexing: false,
+    });
   }
 
   // The markdown representation lives at the same path with a .md suffix, only

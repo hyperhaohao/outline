@@ -173,6 +173,7 @@ export default function securityAudit() {
         identity &&
         (ctx.state.exportAttempt ||
           operation.startsWith("exportApprovals.") ||
+          operation.startsWith("shares.") ||
           status === 403 ||
           status === 404)
       ) {
@@ -223,7 +224,12 @@ export default function securityAudit() {
 /** 只保存 UUID 或短资源标识，含标题的 slug 不进入审计记录。 */
 export function requestTargets(ctx: AppContext): string[] {
   const body = ctx.request.body as Record<string, unknown> | undefined;
-  const id = body?.id ?? ctx.query?.id;
+  const id =
+    body?.id ??
+    ctx.query?.id ??
+    body?.documentId ??
+    body?.collectionId ??
+    body?.resourceId;
   return typeof id === "string" &&
     (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
       id

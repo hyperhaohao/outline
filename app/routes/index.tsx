@@ -18,6 +18,7 @@ const AuthenticatedRoutes = lazy(() => import("./authenticated"));
 const Shared = lazy(() => import("~/scenes/Shared"));
 const Login = lazy(() => import("~/scenes/Login"));
 const Logout = lazy(() => import("~/scenes/Logout"));
+const Download = lazy(() => import("~/scenes/Download"));
 const OAuthAuthorize = lazy(() => import("~/scenes/Login/OAuthAuthorize"));
 const TeamSwitcher = lazy(() =>
   import("~/scenes/Login/components/TeamSwitcher").then((module) => ({
@@ -68,6 +69,7 @@ export default function Routes() {
           <Route exact path="/" component={Login} />
           <Route exact path="/create" component={Login} />
           <Route exact path="/logout" component={Logout} />
+          <Route exact path="/downloads/:kind/:id" component={Download} />
           <Route exact path="/desktop-redirect" component={DesktopRedirect} />
           <Route exact path="/oauth/authorize" component={OAuthAuthorize} />
 

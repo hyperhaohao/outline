@@ -1,4 +1,6 @@
 import Router from "@koa/router";
+import type { z } from "zod";
+import { UserRole } from "@shared/types";
 import type { FindOptions, WhereAttributeHash, WhereOptions } from "sequelize";
 import { Op } from "sequelize";
 import { randomString } from "@shared/random";
@@ -6,6 +8,7 @@ import { errToId } from "@shared/utils/error";
 import { QueryNotices, TeamPreference } from "@shared/types";
 import {
   AuthenticationError,
+  AuthorizationError,
   InvalidRequestError,
   NotFoundError,
 } from "@server/errors";
@@ -42,10 +45,48 @@ import {
   loadShareWithParent,
 } from "@server/commands/shareLoader";
 import env from "@server/env";
-import { canManageInternalShare } from "@server/security/internalSharing";
+import {
+  canManagePublicShare,
+  publicShareManifest,
+} from "@server/security/publicSharing";
+import { identityFromContext, recordAudit } from "@server/security/audit";
+import { afterCommit } from "@server/storage/transaction";
 import { safeEqual } from "@server/utils/crypto";
 
 const router = new Router();
+
+router.post(
+  "shares.preview",
+  auth({ role: UserRole.Admin }),
+  validate(T.SharesPreviewSchema),
+  async (ctx: APIContext<z.infer<typeof T.SharesPreviewSchema>>) => {
+    const { user } = ctx.state.auth;
+    const input = ctx.input.body;
+    const resource = input.documentId
+      ? await Document.findByPk(input.documentId, {
+          userId: user.id,
+          rejectOnEmpty: true,
+        })
+      : await Collection.findByPk(input.collectionId!, {
+          userId: user.id,
+          rejectOnEmpty: true,
+        });
+    const manifest = await publicShareManifest(
+      user,
+      resource,
+      input.includeChildDocuments
+    );
+    if (manifest.length > 10000) {
+      throw InvalidRequestError("公开范围不能超过10000篇");
+    }
+    ctx.body = {
+      data: {
+        total: manifest.length,
+        manifest: manifest.slice(input.offset, input.offset + 50),
+      },
+    };
+  }
+);
 
 router.post(
   "shares.info",
@@ -189,8 +230,9 @@ router.post(
     const shareWhere: WhereOptions<Share> = {
       teamId: user.teamId,
       userId: user.id,
-      audience: "workspace",
-      internalEnabled: true,
+      audience: "public",
+      published: true,
+      publicAccessVersion: 1,
       revokedAt: {
         [Op.is]: null,
       },
@@ -278,12 +320,16 @@ router.post(
     const { user } = ctx.state.auth;
     authorize(user, "createShare", user.team);
     if (
-      published ||
-      allowIndexing ||
-      allowSubscriptions ||
+      !user.isAdmin ||
+      ctx.input.body.audience === "workspace" ||
       process.env.RUIMA_SAFE_MODE === "true"
     ) {
-      throw InvalidRequestError("本站仅支持员工登录后的内部分享");
+      throw AuthorizationError(
+        "仅工作区管理员可管理公开分享；内部链接请直接复制资料地址"
+      );
+    }
+    if (allowIndexing || allowSubscriptions) {
+      throw InvalidRequestError("公开分享暂不开放搜索引擎索引或订阅");
     }
 
     const collection = collectionId
@@ -311,10 +357,23 @@ router.post(
       authorize(user, "read", collection);
     }
 
-    if (!canManageInternalShare(user, document ?? collection)) {
-      throw InvalidRequestError(
-        "只有本人个人文档或所属集合管理员可以管理内部分享"
-      );
+    if (!canManagePublicShare(user, document ?? collection)) {
+      throw AuthorizationError("没有此资料的公开分享管理权限");
+    }
+    const includeChildren =
+      !!collection ||
+      (ctx.input.body.includeChildDocuments ??
+        !!(
+          document &&
+          (await document.findAllChildDocumentIds({ archivedAt: null })).length
+        ));
+    const manifest = await publicShareManifest(
+      user,
+      (document ?? collection)!,
+      includeChildren
+    );
+    if (manifest.length > 10000) {
+      throw InvalidRequestError("公开范围不能超过10000篇");
     }
     // 资源级串行化避免同时创建多个链接；不阻塞独立审计事务的外键校验。
     if (document) {
@@ -338,14 +397,16 @@ router.post(
         documentId: documentId ?? null,
         teamId: user.teamId,
         revokedAt: null,
-        audience: "workspace",
+        audience: "public",
+        publicAccessVersion: 1,
       },
       defaults: {
         userId: user.id,
-        published: false,
-        audience: "workspace",
-        internalEnabled: ctx.input.body.enabled,
-        includeChildDocuments: !!collection,
+        published,
+        audience: "public",
+        publicAccessVersion: 1,
+        internalEnabled: false,
+        includeChildDocuments: includeChildren,
 
         allowIndexing: false,
         allowSubscriptions: false,
@@ -357,11 +418,15 @@ router.post(
       },
     });
 
-    if (ctx.input.body.enabled && !share.internalEnabled) {
-      share.internalEnabled = true;
-      share.userId = user.id;
-      await share.saveWithCtx(ctx);
-    }
+    await share.update(
+      {
+        published,
+        userId: user.id,
+        includeChildDocuments: includeChildren,
+      },
+      { transaction: ctx.state.transaction }
+    );
+    await auditShare(ctx, share, "shares.create");
     if (share.published) {
       authorize(user, "share", user.team);
       if (document) {
@@ -406,12 +471,16 @@ router.post(
 
     const { user } = ctx.state.auth;
     if (
-      published ||
-      allowIndexing ||
-      allowSubscriptions ||
+      !user.isAdmin ||
+      ctx.input.body.audience === "workspace" ||
       process.env.RUIMA_SAFE_MODE === "true"
     ) {
-      throw InvalidRequestError("本站仅支持员工登录后的内部分享");
+      throw AuthorizationError(
+        "仅工作区管理员可管理公开分享；内部链接请直接复制资料地址"
+      );
+    }
+    if (allowIndexing || allowSubscriptions) {
+      throw InvalidRequestError("公开分享暂不开放搜索引擎索引或订阅");
     }
 
     // fetch the share with document and collection.
@@ -421,27 +490,21 @@ router.post(
 
     authorize(user, "update", share);
 
-    if (share.audience !== "workspace") {
-      throw InvalidRequestError("原公开链接已停止使用，请建立新的内部分享");
-    }
-    if (ctx.input.body.enabled !== undefined) {
-      share.internalEnabled = ctx.input.body.enabled;
-      if (ctx.input.body.enabled) {
-        share.userId = user.id;
-        share.user = user;
-      }
+    if (share.audience !== "public" || share.publicAccessVersion !== 1) {
+      throw InvalidRequestError(
+        "历史链接不能直接转换为公开分享，请建立新的公开链接"
+      );
     }
     if (published !== undefined) {
       share.published = published;
       if (published) {
-        share.includeChildDocuments = true;
+        share.userId = user.id;
       }
     }
-
     if (includeChildDocuments !== undefined) {
-      share.includeChildDocuments = !!share.collectionId;
+      share.includeChildDocuments =
+        !!share.collectionId || includeChildDocuments;
     }
-
     if (expiresAt !== undefined) {
       share.expiresAt = expiresAt;
     }
@@ -471,7 +534,7 @@ router.post(
       share.iconUrl = iconUrl || null;
     }
 
-    share.published = false;
+    await auditShare(ctx, share, "shares.update");
     share.allowIndexing = false;
     share.allowSubscriptions = false;
     await share.saveWithCtx(ctx);
@@ -501,6 +564,7 @@ router.post(
 
     authorize(user, "revoke", share);
 
+    await auditShare(ctx, share, "shares.revoke");
     await share.revoke(ctx);
 
     ctx.body = {
@@ -741,3 +805,30 @@ router.post(
 );
 
 export default router;
+
+/** Record the request before commit and the outcome only after its transaction commits. */
+async function auditShare(ctx: APIContext, share: Share, operation: string) {
+  const identity = identityFromContext(ctx)!;
+  const metadata = {
+    shareId: share.id,
+    sharePublished: share.published,
+    includeChildDocuments: share.includeChildDocuments,
+    expiresAt: share.expiresAt?.toISOString() ?? null,
+    operation,
+    resourceId: share.documentId ?? share.collectionId ?? share.teamId,
+    resourceType: share.documentId
+      ? ("document" as const)
+      : ("collection" as const),
+    targetIds: [
+      share.id,
+      share.documentId ?? share.collectionId ?? share.teamId,
+    ],
+    reason: share.includeChildDocuments
+      ? "includes_descendants"
+      : "single_resource",
+  };
+  await recordAudit(identity, { ...metadata, result: "attempt" }, true);
+  await afterCommit(ctx.state.transaction, async () => {
+    await recordAudit(identity, { ...metadata, result: "complete" });
+  });
+}

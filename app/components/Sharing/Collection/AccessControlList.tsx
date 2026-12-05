@@ -12,7 +12,6 @@ import { Avatar, GroupAvatar, AvatarSize } from "~/components/Avatar";
 import InputMemberPermissionSelect from "~/components/InputMemberPermissionSelect";
 import { InputSelectPermission } from "~/components/InputSelectPermission";
 import Scrollable from "~/components/Scrollable";
-import useCurrentTeam from "~/hooks/useCurrentTeam";
 import useMaxHeight from "~/hooks/useMaxHeight";
 import usePolicy from "~/hooks/usePolicy";
 import useStores from "~/hooks/useStores";
@@ -44,7 +43,6 @@ type Props = {
 export const AccessControlList = observer(
   ({ collection, share, invitedInSession, visible, loading }: Props) => {
     const { memberships, groupMemberships } = useStores();
-    const team = useCurrentTeam();
     const can = usePolicy(collection);
     const { t } = useTranslation();
     const theme = useTheme();
@@ -256,7 +254,7 @@ export const AccessControlList = observer(
             )}
           </>
         </ScrollableContainer>
-        {team.sharing && can.share && collection.sharing && visible && (
+        {visible && (
           <Sticky>
             {collection.members.length ? <Separator /> : null}
             <PublicAccess

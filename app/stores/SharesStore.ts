@@ -179,10 +179,20 @@ export default class SharesStore extends Store<Share> {
   };
 
   getByCollectionId = (collectionId: string): Share | undefined =>
-    this.orderedData.find((share) => share.collectionId === collectionId);
+    this.orderedData.find(
+      (share) =>
+        share.collectionId === collectionId &&
+        share.audience === "public" &&
+        share.publicAccessVersion === 1
+    );
 
   getByDocumentId = (documentId: string): Share | undefined =>
-    this.orderedData.find((share) => share.documentId === documentId);
+    this.orderedData.find(
+      (share) =>
+        share.documentId === documentId &&
+        share.audience === "public" &&
+        share.publicAccessVersion === 1
+    );
 
   get(id: string): Share | undefined {
     return id

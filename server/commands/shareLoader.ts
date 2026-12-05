@@ -14,6 +14,7 @@ import {
 import { Collection, Document, Share, User } from "@server/models";
 import { authorize, can } from "@server/policies";
 import { authorizeInternalShareReader } from "@server/security/internalSharing";
+import { authorizePublicShare } from "@server/security/publicSharing";
 
 type LoadPublicShareProps = {
   id: string;
@@ -32,9 +33,6 @@ export async function loadPublicShare({
   user,
   authenticationType,
 }: LoadPublicShareProps) {
-  if (!user || authenticationType !== AuthenticationType.APP) {
-    throw AuthenticationError("请先登录瑞玛知识库");
-  }
   const urlId =
     !isUUID(id) && UrlHelper.SHARE_URL_SLUG_REGEX.test(id) ? id : undefined;
 
@@ -46,9 +44,6 @@ export async function loadPublicShare({
     revokedAt: {
       [Op.is]: null,
     },
-    published: false,
-    audience: "workspace",
-    internalEnabled: true,
   };
 
   if (urlId) {
@@ -90,7 +85,20 @@ export async function loadPublicShare({
     throw NotFoundError();
   }
 
-  await authorizeInternalShareReader(user, share);
+  if (share.audience === "public") {
+    await authorizePublicShare(share);
+  } else {
+    if (!user || authenticationType !== AuthenticationType.APP) {
+      throw AuthenticationError("请先登录瑞玛知识库");
+    }
+    await authorizeInternalShareReader(user, share);
+    const resource = share.documentId
+      ? await Document.findByPk(share.documentId, { userId: user.id })
+      : share.collectionId
+        ? await Collection.findByPk(share.collectionId, { userId: user.id })
+        : null;
+    authorize(user, "read", resource);
+  }
 
   const isDraftWithoutCollection =
     !!share.document?.isDraft && !share.document.collectionId;
@@ -115,6 +123,10 @@ export async function loadPublicShare({
 
   if (sharedTree && share.domain) {
     sharedTree.url = "";
+  }
+
+  if (sharedTree) {
+    sharedTree = await filterSharedTree(sharedTree, share, user);
   }
 
   if (collectionId && collectionId !== share.collectionId) {
@@ -146,6 +158,10 @@ export async function loadPublicShare({
   if (document?.isTrialImport) {
     throw PaymentRequiredError();
   }
+  if (document && share.audience === "workspace" && user) {
+    const readable = await Document.findByPk(document.id, { userId: user.id });
+    authorize(user, "read", readable);
+  }
 
   return {
     share,
@@ -153,6 +169,60 @@ export async function loadPublicShare({
     collection: share.collection,
     document,
   };
+}
+
+/** Remove stale, moved, unpublished and unreadable nodes from a shared navigation tree. */
+async function filterSharedTree(
+  tree: NavigationNode,
+  share: Share,
+  user?: User
+): Promise<NavigationNode | null> {
+  const ids = getAllIdsInSharedTree(tree);
+  const query = {
+    where: {
+      id: ids,
+      teamId: share.teamId,
+      archivedAt: null,
+      publishedAt: { [Op.ne]: null },
+    },
+    attributes: { exclude: ["text", "content", "state"] },
+  };
+  const rows =
+    share.audience === "workspace" && user
+      ? await Document.withMembershipScope(user.id).findAll(query)
+      : await Document.findAll(query);
+  const allowed = new Map(
+    rows
+      .filter(
+        (row) =>
+          share.audience !== "workspace" || (user && can(user, "read", row))
+      )
+      .map((row) => [row.id, row])
+  );
+  const collectionId = share.collectionId ?? share.document?.collectionId;
+  const visit = (
+    node: NavigationNode,
+    parentId: string | null,
+    root = false
+  ): NavigationNode | null => {
+    const row = allowed.get(node.id);
+    const collectionRoot = root && !!share.collectionId;
+    if (
+      !collectionRoot &&
+      (!row ||
+        row.collectionId !== collectionId ||
+        (!root && row.parentDocumentId !== parentId))
+    ) {
+      return null;
+    }
+    return {
+      ...node,
+      children: node.children
+        .map((child) => visit(child, collectionRoot ? null : node.id))
+        .filter((child): child is NavigationNode => !!child),
+    };
+  };
+  return visit(tree, null, true);
 }
 
 type LoadShareWithParentProps = {
@@ -171,6 +241,8 @@ export async function loadShareWithParent({
       [Op.is]: null,
     },
     teamId: user.teamId,
+    audience: "public",
+    publicAccessVersion: 1,
   };
 
   if (collectionId) {
@@ -230,9 +302,9 @@ export async function loadShareWithParent({
           revokedAt: {
             [Op.is]: null,
           },
-          published: false,
-          audience: "workspace",
-          internalEnabled: true,
+          published: true,
+          audience: "public",
+          publicAccessVersion: 1,
           teamId: user.teamId,
           collectionId: docCollectionId,
         },
@@ -258,9 +330,9 @@ export async function loadShareWithParent({
               revokedAt: {
                 [Op.is]: null,
               },
-              published: false,
-              audience: "workspace",
-              internalEnabled: true,
+              published: true,
+              audience: "public",
+              publicAccessVersion: 1,
               teamId: user.teamId,
               includeChildDocuments: true,
               documentId: parentDocIds,
