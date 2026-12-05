@@ -59,7 +59,11 @@ export const ShareLinks = observer(function ShareLinks({
   const [offset, setOffset] = useState(0);
   const [expiry, setExpiry] = useState(() => share?.expiresAt ?? "");
   const handleCopy = (url: string, ding = false) => {
-    if (copy(ding ? dingtalkLink(url) : url)) {
+    const shareTitle = isDocument ? resource.title : resource.displayName;
+    const content = ding
+      ? `「${shareTitle || "瑞玛知识库"}」 ${dingtalkLink(url)}`
+      : url;
+    if (copy(content)) {
       toast.success(ding ? "钉钉内打开链接已复制" : "链接已复制");
     } else {
       toast.error("复制失败，请重试");
