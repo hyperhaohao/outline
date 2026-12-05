@@ -21,7 +21,32 @@ export default function securityAudit() {
         const body = ctx.body as
           | { data?: { fileOperation?: { id: string } } }
           | undefined;
+        if (body && typeof body.data === "string") {
+          ctx.type = "application/json";
+          ctx.body = Readable.from([JSON.stringify(body)]);
+        }
         if (ctx.body instanceof Readable) {
+          const transfer = {
+            ...ctx.state.exportMetadata,
+            transferId: randomUUID(),
+            phase: "full",
+            targetIds: requestTargets(ctx),
+          };
+          try {
+            await recordAudit(
+              identity,
+              {
+                ...transfer,
+                operation: "export.download",
+                result: "allowed",
+                returnedBytes: 0,
+              },
+              true
+            );
+          } catch (error) {
+            ctx.body.destroy();
+            throw error;
+          }
           let bytes = 0;
           const counter = new Transform({
             transform(chunk: Buffer, _encoding, callback) {
@@ -30,23 +55,43 @@ export default function securityAudit() {
             },
           });
           const source = ctx.body;
-          source.on("error", (error) => counter.destroy(error));
+          source.once(
+            "end",
+            () =>
+              void recordAudit(identity, {
+                ...transfer,
+                operation: "export.execute",
+                result: "complete",
+                reason: "source_ended",
+              })
+          );
+          source.on("error", (error) => {
+            counter.destroy(error);
+            void recordAudit(identity, {
+              ...transfer,
+              operation: "export.execute",
+              result: "failed",
+              reason: "source_failed",
+            });
+          });
           ctx.body = source.pipe(counter);
           ctx.res.once(
             "finish",
             () =>
               void recordAudit(identity, {
-                operation,
+                ...transfer,
+                operation: "export.download",
                 result: "complete",
+                reason: "response_finished",
                 returnedBytes: bytes,
-                targetIds: requestTargets(ctx),
               })
           );
           ctx.res.once("close", () => {
             if (!ctx.res.writableFinished) {
               source.destroy();
               void recordAudit(identity, {
-                operation,
+                ...transfer,
+                operation: "export.download",
                 result: "failed",
                 reason: "response_interrupted",
                 returnedBytes: bytes,
@@ -57,6 +102,7 @@ export default function securityAudit() {
           await recordAudit(
             identity,
             {
+              ...ctx.state.exportMetadata,
               operation,
               result: body?.data?.fileOperation ? "queued" : "complete",
               targetIds: [
@@ -94,6 +140,7 @@ export default function securityAudit() {
           operation === "attachments.info"
         ) {
           await recordAudit(identity, {
+            ...ctx.state.exportMetadata,
             operation,
             result: "complete",
             targetIds: requestTargets(ctx),
@@ -124,11 +171,15 @@ export default function securityAudit() {
       }
       if (
         identity &&
-        (ctx.state.exportAttempt || status === 403 || status === 404)
+        (ctx.state.exportAttempt ||
+          operation.startsWith("exportApprovals.") ||
+          status === 403 ||
+          status === 404)
       ) {
         await recordAudit(
           identity,
           {
+            ...ctx.state.exportMetadata,
             operation,
             result: status < 500 ? "denied" : "failed",
             targetIds: requestTargets(ctx),
@@ -144,6 +195,22 @@ export default function securityAudit() {
           },
           !!ctx.state.exportAttempt
         );
+      }
+      if (status === 403 && identity) {
+        try {
+          const { reconcileFailedApproval } =
+            await import("@server/security/approvalHistory");
+          await reconcileFailedApproval(ctx);
+        } catch (reconcileError) {
+          const { default: Logger } = await import("@server/logging/Logger");
+          Logger.error(
+            "审批失效状态复核失败",
+            reconcileError instanceof Error
+              ? reconcileError
+              : new Error("Reconciliation failed"),
+            { traceId: identity.traceId }
+          );
+        }
       }
       if (status === 403 && ctx.state.exportAttempt && error instanceof Error) {
         error.message = `无权执行此操作。追踪编号：${ctx.state.securityTraceId}`;

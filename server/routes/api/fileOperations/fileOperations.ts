@@ -1,3 +1,4 @@
+import { exportAuditMetadata } from "@server/security/exportAuditMetadata";
 import Router from "@koa/router";
 import { FileOperationType } from "@shared/types";
 import { sendApprovedDownload } from "@server/security/approvedDownload";
@@ -112,6 +113,7 @@ const handleFileOperationsRedirect = async (
     await recordAudit(
       identityFromContext(ctx)!,
       {
+        ...exportAuditMetadata(fileOperation),
         operation: "fileOperations.redirect",
         result: "attempt",
         targetIds: [id],
@@ -136,6 +138,7 @@ const handleFileOperationsRedirect = async (
     await recordAudit(
       identityFromContext(ctx)!,
       {
+        ...exportAuditMetadata(fileOperation),
         operation: "fileOperations.redirect",
         result: "allowed",
         targetIds: [id],
@@ -144,7 +147,7 @@ const handleFileOperationsRedirect = async (
       true
     );
   }
-  if (fileOperation.type === FileOperationType.Export && !user.isAdmin) {
+  if (fileOperation.type === FileOperationType.Export) {
     await sendApprovedDownload(ctx, fileOperation);
     return;
   }

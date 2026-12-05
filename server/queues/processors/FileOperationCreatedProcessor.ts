@@ -1,6 +1,7 @@
 import { FileOperationFormat, FileOperationType } from "@shared/types";
 import { FileOperation } from "@server/models";
 import type { Event as TEvent, FileOperationEvent } from "@server/types";
+import ExportDOCXTask from "../tasks/ExportDOCXTask";
 import ExportHTMLZipTask from "../tasks/ExportHTMLZipTask";
 import ExportJSONTask from "../tasks/ExportJSONTask";
 import ExportMarkdownZipTask from "../tasks/ExportMarkdownZipTask";
@@ -24,6 +25,11 @@ export default class FileOperationCreatedProcessor extends BaseProcessor {
     // {Markdown,JSON}APIImportTask). This dispatcher only handles exports.
     if (fileOperation.type === FileOperationType.Export) {
       switch (fileOperation.format) {
+        case FileOperationFormat.DOCX:
+          await new ExportDOCXTask().schedule({
+            fileOperationId: event.modelId,
+          });
+          break;
         case FileOperationFormat.HTMLZip:
           await new ExportHTMLZipTask().schedule({
             fileOperationId: event.modelId,

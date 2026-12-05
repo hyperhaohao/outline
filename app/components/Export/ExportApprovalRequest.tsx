@@ -103,10 +103,16 @@ export function ExportApprovalRequest({
           文件格式
           <select
             value={format}
-            onChange={(event) =>
-              setFormat(event.target.value as FileOperationFormat)
-            }
+            onChange={(event) => {
+              setFormat(event.target.value as FileOperationFormat);
+              if (event.target.value === FileOperationFormat.DOCX) {
+                setChildren(false);
+              }
+            }}
           >
+            {resourceType === "document" && (
+              <option value={FileOperationFormat.DOCX}>Word（.docx）</option>
+            )}
             <option value={FileOperationFormat.MarkdownZip}>Markdown</option>
             <option value={FileOperationFormat.HTMLZip}>HTML</option>
             <option value={FileOperationFormat.TextBundleZip}>
@@ -127,6 +133,7 @@ export function ExportApprovalRequest({
         <label>
           <input
             type="checkbox"
+            disabled={format === FileOperationFormat.DOCX}
             checked={children}
             onChange={(event) => setChildren(event.target.checked)}
           />

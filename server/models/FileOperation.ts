@@ -1,3 +1,5 @@
+import { identityFromContext, recordAudit } from "@server/security/audit";
+import { InvalidRequestError } from "@server/errors";
 import { exportAuditOrigin } from "@server/security/audit";
 import type {
   FindOptions,
@@ -37,6 +39,8 @@ import ParanoidModel from "./base/ParanoidModel";
 import { Buckets } from "./helpers/AttachmentHelper";
 
 export type FileOperationOptions = {
+  /** Fixed document versions captured at task creation. */
+  documentVersions?: { id: string; revision: number; updatedAt: string }[];
   /** 导出内容标识清单：资源移动后仍按原文件包含的文档复查。 */
   exportedDocumentIds?: string[];
   /** 单次审批编号及明确的子文档范围。 */
@@ -48,6 +52,7 @@ export type FileOperationOptions = {
     credentialId?: string;
     clientId?: string;
     channel: "web" | "api" | "mcp" | "worker";
+    ip?: string;
   };
   includeAttachments?: boolean;
   includePrivate?: boolean;
@@ -173,6 +178,16 @@ class FileOperation extends ParanoidModel<
   ): Promise<FileOperation> {
     const { user } = ctx.state.auth;
     const format = options.format ?? FileOperationFormat.MarkdownZip;
+    if (
+      format === FileOperationFormat.DOCX &&
+      (!("document" in options) ||
+        (typeof ctx.input.body === "object" &&
+          ctx.input.body !== null &&
+          "includeChildDocuments" in ctx.input.body &&
+          ctx.input.body.includeChildDocuments))
+    ) {
+      throw InvalidRequestError("Word export supports a single document only.");
+    }
 
     // 权限模块会注册模型策略，须待模型初始化完成后加载，避免循环依赖注册空类型。
     const { authorizeExportDocuments, exportDocumentIds } =
@@ -187,9 +202,42 @@ class FileOperation extends ParanoidModel<
     const exportedDocumentIds = approval
       ? approval.manifest.map((item) => item.id)
       : resource
-        ? await exportDocumentIds(resource)
+        ? format === FileOperationFormat.DOCX && "document" in options
+          ? [options.document.id]
+          : await exportDocumentIds(resource)
         : [];
     await authorizeExportDocuments(user, exportedDocumentIds, approval);
+    const versionRows = exportedDocumentIds.length
+      ? await Document.findAll({
+          where: { id: exportedDocumentIds, teamId: user.teamId },
+          attributes: ["id", "revisionCount", "updatedAt"],
+          transaction: ctx.state.transaction,
+        })
+      : [];
+    const documentVersions = versionRows.map((row) => ({
+      id: row.id,
+      revision: row.revisionCount,
+      updatedAt: row.updatedAt.toISOString(),
+    }));
+    await recordAudit(
+      identityFromContext(ctx)!,
+      {
+        operation: "export.create",
+        result: "attempt",
+        format,
+        resourceType:
+          "document" in options
+            ? "document"
+            : options.collection
+              ? "collection"
+              : "workspace",
+        resourceId: resource?.id ?? user.teamId,
+        authorizationMode: approval ? "approval" : "admin_direct",
+        approvalId: approval?.id,
+        documentCount: exportedDocumentIds.length,
+      },
+      true
+    );
     // The owner is stored on the export, as a document can move out of the
     // personal collection after it was exported.
     const sourceCollectionId =
@@ -254,10 +302,15 @@ class FileOperation extends ParanoidModel<
           : {}),
         audit: exportAuditOrigin(ctx),
         exportedDocumentIds,
+        documentVersions,
+        ...(format === FileOperationFormat.DOCX
+          ? { includeChildDocuments: false }
+          : {}),
       },
     });
 
     if (approval) {
+      const previousStatus = approval.status;
       await approval.update(
         {
           status: "consumed",
@@ -266,6 +319,9 @@ class FileOperation extends ParanoidModel<
         },
         { transaction: ctx.state.transaction }
       );
+      const { appendApprovalHistory } =
+        await import("@server/security/approvalHistory");
+      await appendApprovalHistory(ctx, approval, "execute", previousStatus);
     }
     fileOperation.user = user;
 
@@ -275,6 +331,27 @@ class FileOperation extends ParanoidModel<
       fileOperation.collection = options.collection;
     }
 
+    await recordAudit(
+      identityFromContext(ctx)!,
+      {
+        operation: "export.create",
+        result: "queued",
+        documentVersions,
+        format,
+        fileOperationId: fileOperation.id,
+        approvalId: approval?.id,
+        resourceType:
+          "document" in options
+            ? "document"
+            : options.collection
+              ? "collection"
+              : "workspace",
+        resourceId: resource?.id ?? user.teamId,
+        authorizationMode: approval ? "approval" : "admin_direct",
+        documentCount: exportedDocumentIds.length,
+      },
+      true
+    );
     return fileOperation;
   }
 
@@ -469,7 +546,9 @@ class FileOperation extends ParanoidModel<
   }) {
     const prefix = truncate(name, { length: 100, omission: "" });
     const fileName = ValidateKey.sanitizeSegment(
-      `${prefix}-export.${format.replace(/outline-/, "")}.zip`
+      format === FileOperationFormat.DOCX
+        ? `${prefix}-export.docx`
+        : `${prefix}-export.${format.replace(/outline-/, "")}.zip`
     );
 
     return `${Buckets.uploads}/${teamId}/${uuidv4()}/${fileName}`;

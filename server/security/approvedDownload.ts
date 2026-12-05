@@ -1,3 +1,8 @@
+import { randomUUID } from "node:crypto";
+import { Readable, Transform } from "node:stream";
+import { exportContentType, exportFilename } from "@shared/utils/exportFile";
+import { identityFromContext, recordAudit } from "./audit";
+import { exportAuditMetadata } from "./exportAuditMetadata";
 import type { APIContext } from "@server/types";
 import {
   AuthorizationError,
@@ -17,24 +22,29 @@ export async function sendApprovedDownload(
   ctx: APIContext,
   operation: FileOperation
 ): Promise<void> {
-  await sequelize.transaction(async (transaction) => {
-    const approved = await validateApprovedFileOperation(
-      ctx.state.auth.user,
-      operation
-    );
-    await authorizeApprovalCredential(ctx, approved.resourceType);
-    await approved.reload({ transaction, lock: transaction.LOCK.UPDATE });
-    await validateApprovedFileOperation(ctx.state.auth.user, operation);
-    if (
-      approved.downloadStartedAt &&
-      Date.now() - approved.downloadStartedAt.getTime() > 10 * 60 * 1000
-    ) {
-      throw AuthorizationError("本次下载会话已结束，请重新申请");
-    }
-    if (!approved.downloadStartedAt) {
-      await approved.update({ downloadStartedAt: new Date() }, { transaction });
-    }
-  });
+  if (!ctx.state.auth.user.isAdmin || operation.options?.approvalId) {
+    await sequelize.transaction(async (transaction) => {
+      const approved = await validateApprovedFileOperation(
+        ctx.state.auth.user,
+        operation
+      );
+      await authorizeApprovalCredential(ctx, approved.resourceType);
+      await approved.reload({ transaction, lock: transaction.LOCK.UPDATE });
+      await validateApprovedFileOperation(ctx.state.auth.user, operation);
+      if (
+        approved.downloadStartedAt &&
+        Date.now() - approved.downloadStartedAt.getTime() > 10 * 60 * 1000
+      ) {
+        throw AuthorizationError("本次下载会话已结束，请重新申请");
+      }
+      if (!approved.downloadStartedAt) {
+        await approved.update(
+          { downloadStartedAt: new Date() },
+          { transaction }
+        );
+      }
+    });
+  }
   let start = 0;
   let end = operation.size - 1;
   const range = ctx.get("Range");
@@ -73,7 +83,71 @@ export async function sendApprovedDownload(
   ctx.set("Cache-Control", "private, no-store");
   ctx.set("Accept-Ranges", "bytes");
   ctx.set("Content-Length", String(end - start + 1));
-  ctx.type = "application/zip";
-  ctx.attachment("approved-export.zip");
-  ctx.body = stream;
+  ctx.type = exportContentType(operation.format);
+  ctx.attachment(exportFilename(operation.format));
+  const identity = identityFromContext(ctx)!;
+  const metadata = {
+    ...exportAuditMetadata(operation),
+    transferId: randomUUID(),
+    phase: range ? "range" : "full",
+  };
+  try {
+    await recordAudit(
+      identity,
+      {
+        ...metadata,
+        operation: "export.download",
+        result: "allowed",
+        returnedBytes: 0,
+      },
+      true
+    );
+  } catch (error) {
+    if (stream instanceof Readable) {
+      stream.destroy();
+    } else {
+      stream.unpipe();
+    }
+    throw error;
+  }
+  let bytes = 0;
+  let ended = false;
+  const counter = new Transform({
+    transform(chunk: Buffer, _encoding, callback) {
+      bytes += chunk.length;
+      callback(null, chunk);
+    },
+  });
+  const finish = (complete: boolean) => {
+    if (ended) {
+      return;
+    }
+    ended = true;
+    if (!complete) {
+      if (stream instanceof Readable) {
+        stream.destroy();
+      } else {
+        stream.unpipe();
+      }
+    }
+    void recordAudit(identity, {
+      ...metadata,
+      operation: "export.download",
+      result: complete ? "complete" : "failed",
+      returnedBytes: bytes,
+      reason: complete ? "response_finished" : "response_interrupted",
+    });
+  };
+  stream.once("error", (error) => {
+    counter.destroy(error);
+    finish(false);
+  });
+  counter.once("error", () => finish(false));
+  ctx.res.once("finish", () => finish(ctx.res.writableFinished));
+  ctx.res.once("close", () => {
+    if (!ctx.res.writableFinished) {
+      finish(false);
+    }
+  });
+  ctx.body = stream.pipe(counter);
 }

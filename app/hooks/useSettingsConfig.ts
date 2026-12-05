@@ -98,7 +98,7 @@ const useSettingsConfig = () => {
         icon: UserIcon,
       },
       {
-        name: "风险审计",
+        name: "审计日志",
         path: settingsPath("risk-audit"),
         component: RiskAudit.Component,
         preload: RiskAudit.preload,

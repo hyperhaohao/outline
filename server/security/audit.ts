@@ -29,6 +29,15 @@ export interface AuditOperation {
   documentCount?: number;
   returnedBytes?: number;
   clientReported?: boolean;
+  fileOperationId?: string;
+  approvalId?: string;
+  format?: string;
+  resourceId?: string;
+  resourceType?: "document" | "collection" | "workspace";
+  authorizationMode?: "admin_direct" | "approval";
+  transferId?: string;
+  phase?: string;
+  documentVersions?: { id: string; revision: number; updatedAt: string }[];
 }
 
 /** 从可信的认证状态生成审计身份；追踪编号只能由服务端生成。 */
@@ -63,6 +72,7 @@ export function exportAuditOrigin(ctx: AppContext) {
         credentialId: identity.credentialId,
         clientId: identity.clientId,
         channel: identity.channel,
+        ip: identity.ip,
       }
     : undefined;
 }
@@ -91,11 +101,22 @@ export async function recordAudit(
         ip: normalizeIp(identity.ip),
         data: {
           role: identity.user.role,
+          actorName: identity.user.name,
           ...(dingTalkIdentity ? { dingTalkIdentity } : {}),
           channel: identity.channel,
+          ip: identity.ip,
           traceId: identity.traceId,
           credentialId: identity.credentialId,
           clientId: identity.clientId,
+          documentVersions: operation.documentVersions?.slice(0, 10000),
+          fileOperationId: operation.fileOperationId,
+          approvalId: operation.approvalId,
+          format: operation.format,
+          resourceId: operation.resourceId,
+          resourceType: operation.resourceType,
+          authorizationMode: operation.authorizationMode,
+          transferId: operation.transferId,
+          phase: operation.phase,
           operation: operation.operation,
           result: operation.result,
           targetIds: operation.targetIds?.slice(0, 1000),

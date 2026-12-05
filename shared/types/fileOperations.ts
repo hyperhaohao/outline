@@ -4,6 +4,7 @@ export enum ExportContentType {
   Html = "text/html",
   TextBundle = "application/x-textbundle",
   Pdf = "application/pdf",
+  Docx = "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
 }
 
 /** File formats supported by bulk imports and exports. */
@@ -14,6 +15,7 @@ export enum FileOperationFormat {
   HTMLZip = "html",
   TextBundleZip = "textbundle",
   PDF = "pdf",
+  DOCX = "docx",
   Notion = "notion",
 }
 

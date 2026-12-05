@@ -1,7 +1,19 @@
+import {
+  appendApprovalHistory,
+  observeApprovalState,
+} from "@server/security/approvalHistory";
+import { auditRows } from "@server/security/auditQuery";
 import { afterCommit } from "@server/storage/transaction";
 import Router from "@koa/router";
 import { z } from "zod";
-import { Op, type WhereOptions } from "sequelize";
+import {
+  Op,
+  col,
+  cast,
+  where as sqlWhere,
+  type WhereOptions,
+  type WhereAttributeHashValue,
+} from "sequelize";
 import { FileOperationFormat, FileOperationState } from "@shared/types";
 import { AuthorizationError, InvalidRequestError } from "@server/errors";
 import auth from "@server/middlewares/authentication";
@@ -12,6 +24,7 @@ import {
   Collection,
   Document,
   ExportApproval,
+  ExportApprovalHistory,
   FileOperation,
   User,
 } from "@server/models";
@@ -65,6 +78,12 @@ const schema = BaseSchema.extend({
         "consumed",
       ])
       .optional(),
+    userId: z.uuid().optional(),
+    after: z.string().datetime().optional(),
+    before: z.string().datetime().optional(),
+    query: z.string().max(200).optional(),
+    executionState: z.enum(FileOperationState).optional(),
+    manifestOffset: z.number().int().min(0).default(0),
     offset: z.number().int().min(0).max(100000).default(0),
     mine: z.boolean().default(false),
     limit: z.number().int().min(1).max(50).default(25),
@@ -94,12 +113,17 @@ router.post(
 );
 
 /** API只返回申请信息和版本清单，不向列表泄露凭据或打印会话摘要。 */
-async function presentApproval(approval: ExportApproval) {
-  const requester = await User.findByPk(approval.userId);
+async function presentApproval(
+  approval: ExportApproval,
+  names?: Map<string, string>
+) {
+  const requesterName = names
+    ? names.get(approval.userId)
+    : (await User.findByPk(approval.userId))?.name;
   return {
     id: approval.id,
     userId: approval.userId,
-    requesterName: requester?.name,
+    requesterName,
     resourceId: approval.resourceId,
     resourceType: approval.resourceType,
     action: approval.action,
@@ -128,18 +152,35 @@ async function presentApproval(approval: ExportApproval) {
 async function auditApproval(
   ctx: ApprovalContext,
   approval: ExportApproval,
-  action: string
+  action: string,
+  previousStatus: string | null = null,
+  writeHistory = true
 ) {
   const identity = identityFromContext(ctx);
   if (!identity) {
     throw AuthorizationError();
   }
   identity.dingTalkIdentity = await getDingTalkIdentity(identity.user);
+  if (writeHistory) {
+    await appendApprovalHistory(
+      ctx,
+      approval,
+      action,
+      previousStatus,
+      ctx.input.body.response ?? null
+    );
+  }
   await recordAudit(
     identity,
     {
       operation: `exportApproval.${action}`,
-      result: "complete",
+      result: "attempt",
+      approvalId: approval.id,
+      fileOperationId: approval.fileOperationId ?? undefined,
+      resourceId: approval.resourceId,
+      resourceType: approval.resourceType,
+      format: approval.format ?? undefined,
+      authorizationMode: "approval",
       targetIds: [approval.id, approval.resourceId],
       documentCount: approval.manifest.length,
     },
@@ -175,6 +216,12 @@ router.post(
       (!format || !approvedExportFormats.includes(format))
     ) {
       throw InvalidRequestError("请选择当前社区版支持的导出格式");
+    }
+    if (
+      format === FileOperationFormat.DOCX &&
+      (resourceType !== "document" || includeChildDocuments)
+    ) {
+      throw InvalidRequestError("Word导出仅支持当前单篇文档");
     }
     const manifest = await approvalManifest(
       user,
@@ -214,7 +261,9 @@ router.post(
     if (created) {
       await notifyExportApproval(ctx, approval, true);
     }
-    await auditApproval(ctx, approval, "create");
+    if (created) {
+      await auditApproval(ctx, approval, "create");
+    }
     ctx.body = { data: await presentApproval(approval) };
   }
 );
@@ -225,7 +274,18 @@ router.post(
   validate(schema),
   async (ctx: ApprovalContext) => {
     const { user } = ctx.state.auth;
-    const { status, offset, limit } = ctx.input.body;
+    const {
+      status,
+      offset,
+      limit,
+      userId,
+      after,
+      before,
+      query,
+      action,
+      format,
+      executionState,
+    } = ctx.input.body;
     if (user.isGuest) {
       throw AuthorizationError();
     }
@@ -245,6 +305,38 @@ router.post(
         teamId: user.teamId,
         ...(!user.isAdmin || ctx.input.body.mine ? { userId: user.id } : {}),
         ...statusWhere,
+        ...(user.isAdmin && userId ? { userId } : {}),
+        ...(action ? { action } : {}),
+        ...(format ? { format } : {}),
+        ...(after || before
+          ? {
+              createdAt: {
+                ...(after ? { [Op.gte]: new Date(after) } : {}),
+                ...(before ? { [Op.lte]: new Date(before) } : {}),
+              },
+            }
+          : {}),
+        ...(query
+          ? {
+              [Op.and]: [
+                sqlWhere(cast(col("manifest"), "text"), {
+                  [Op.iLike]: `%${query.replace(/[\\%_]/g, "\\$&")}%`,
+                }),
+              ],
+            }
+          : {}),
+        ...(executionState
+          ? {
+              fileOperationId: {
+                [Op.in]: (
+                  await FileOperation.findAll({
+                    where: { teamId: user.teamId, state: executionState },
+                    attributes: ["id"],
+                  })
+                ).map((item) => item.id),
+              },
+            }
+          : {}),
       },
       order: [
         ["createdAt", "DESC"],
@@ -253,8 +345,36 @@ router.post(
       offset,
       limit,
     });
+    const requesters = await User.findAll({
+      where: {
+        id: [...new Set(rows.map((row) => row.userId))],
+        teamId: user.teamId,
+      },
+      attributes: ["id", "name"],
+    });
+    const names = new Map(requesters.map((item) => [item.id, item.name]));
+    const tasks = await FileOperation.findAll({
+      where: {
+        id: rows.flatMap((row) =>
+          row.fileOperationId ? [row.fileOperationId] : []
+        ),
+        teamId: user.teamId,
+      },
+    });
+    const states = new Map(tasks.map((item) => [item.id, item.state]));
+    for (const row of rows) {
+      await observeApprovalState(row);
+    }
     ctx.body = {
-      data: await Promise.all(rows.map(presentApproval)),
+      data: await Promise.all(
+        rows.map(async (row) => ({
+          ...(await presentApproval(row, names)),
+          manifest: row.manifest.slice(0, 1),
+          executionState: row.fileOperationId
+            ? (states.get(row.fileOperationId) ?? "unavailable")
+            : null,
+        }))
+      ),
       pagination: { total: count, offset, limit },
     };
   }
@@ -294,8 +414,91 @@ for (const action of [
       ) {
         throw AuthorizationError();
       }
+      const previousStatus = approval.status;
       if (action === "info") {
-        ctx.body = { data: await presentApproval(approval) };
+        const history = await ExportApprovalHistory.findAll({
+          where: { teamId: user.teamId, approvalId: approval.id },
+          order: [
+            ["createdAt", "ASC"],
+            ["id", "ASC"],
+          ],
+          offset: ctx.input.body.offset,
+          limit: ctx.input.body.limit,
+          transaction: ctx.state.transaction,
+        });
+        const historyCount = await ExportApprovalHistory.count({
+          where: { teamId: user.teamId, approvalId: approval.id },
+          transaction: ctx.state.transaction,
+        });
+        const events = await Event.findAll({
+          where: {
+            name: "security.audit",
+            teamId: user.teamId,
+            data: {
+              [Op.contains]: { approvalId: approval.id },
+            } as WhereAttributeHashValue<Event["data"]>,
+          },
+          order: [["createdAt", "DESC"]],
+          limit: 100,
+        });
+        const task = approval.fileOperationId
+          ? await FileOperation.findByPk(approval.fileOperationId)
+          : null;
+        const detail = await presentApproval(approval);
+        const historyActions = new Set(
+          (
+            await ExportApprovalHistory.findAll({
+              where: { approvalId: approval.id, teamId: user.teamId },
+              attributes: ["action"],
+              group: ["action"],
+            })
+          ).map((item) => item.action)
+        );
+        const fallbackHistory = [
+          ...(!historyActions.has("create")
+            ? [
+                {
+                  id: "legacy-create",
+                  action: "create",
+                  actorId: approval.userId,
+                  actorName: detail.requesterName,
+                  createdAt: approval.createdAt,
+                  effectiveAt: approval.createdAt,
+                  source: "legacy_fields",
+                },
+              ]
+            : []),
+          ...(approval.respondedAt &&
+          approval.responderId &&
+          !["approve", "reject"].some((item) => historyActions.has(item))
+            ? [
+                {
+                  id: "legacy-response",
+                  action: "review",
+                  actorId: approval.responderId,
+                  createdAt: approval.respondedAt,
+                  effectiveAt: approval.respondedAt,
+                  response: approval.response,
+                  source: "legacy_fields",
+                },
+              ]
+            : []),
+        ];
+        ctx.body = {
+          data: {
+            ...detail,
+            manifest: approval.manifest.slice(
+              ctx.input.body.manifestOffset,
+              ctx.input.body.manifestOffset + 50
+            ),
+            manifestTotal: approval.manifest.length,
+            history,
+            historyCount,
+            fallbackHistory,
+            audit: await auditRows(events, user),
+            executionState: task?.state ?? null,
+          },
+        };
         return;
       }
       if (["approve", "reject", "revoke"].includes(action) && !user.isAdmin) {
@@ -426,7 +629,7 @@ for (const action of [
         }
         if (approval.action === "print") {
           const printSession = await consumePrintApproval(ctx, approval);
-          await auditApproval(ctx, approval, "printPreview");
+          await auditApproval(ctx, approval, "printPreview", previousStatus);
           ctx.body = {
             data: { approval: await presentApproval(approval), printSession },
           };
@@ -439,6 +642,7 @@ for (const action of [
             { rejectOnEmpty: true }
           );
           await validateApprovedFileOperation(user, operation);
+          await auditApproval(ctx, approval, "execute", previousStatus);
           ctx.body = {
             data: {
               approval: await presentApproval(approval),
@@ -475,7 +679,8 @@ for (const action of [
                 team: user.team,
                 format: approval.format,
               });
-        await auditApproval(ctx, approval, "execute");
+        await approval.reload({ transaction: ctx.state.transaction });
+        await auditApproval(ctx, approval, "execute", previousStatus, false);
         ctx.body = {
           data: {
             approval: await presentApproval(approval),
@@ -487,7 +692,7 @@ for (const action of [
       if (["approve", "reject", "revoke"].includes(action)) {
         await notifyExportApproval(ctx, approval, false);
       }
-      await auditApproval(ctx, approval, action);
+      await auditApproval(ctx, approval, action, previousStatus);
       ctx.body = { data: await presentApproval(approval) };
     }
   );

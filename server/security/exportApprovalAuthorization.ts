@@ -149,6 +149,7 @@ export async function loadApprovalUser(userId: string): Promise<User> {
 
 /** 首期只批准当前社区版支持的可下载格式，不通过审批解锁商业版PDF导出。 */
 export const approvedExportFormats = [
+  FileOperationFormat.DOCX,
   FileOperationFormat.HTMLZip,
   FileOperationFormat.MarkdownZip,
   FileOperationFormat.TextBundleZip,

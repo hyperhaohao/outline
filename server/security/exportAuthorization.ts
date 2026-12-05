@@ -209,8 +209,23 @@ export async function verifyExportTree(
     throw AuthorizationError("导出树超出已批准范围");
   }
   await authorizeExportDocuments(user, [...ids], approved);
+  const versionRows = await Document.findAll({
+    where: { id: [...ids], teamId: user.teamId },
+    attributes: ["id", "revisionCount", "updatedAt"],
+  });
+  const documentVersions = versionRows.map((row) => ({
+    id: row.id,
+    revision: row.revisionCount,
+    updatedAt: row.updatedAt.toISOString(),
+  }));
   await operation.update(
-    { options: { ...operation.options, exportedDocumentIds: [...ids] } },
+    {
+      options: {
+        ...operation.options,
+        exportedDocumentIds: [...ids],
+        documentVersions,
+      },
+    },
     { hooks: false }
   );
 }

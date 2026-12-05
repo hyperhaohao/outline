@@ -1,3 +1,4 @@
+import { Readable } from "node:stream";
 import path from "node:path";
 import fractionalIndex from "fractional-index";
 import fs from "fs-extra";
@@ -966,25 +967,40 @@ router.post(
     if (user.isAdmin) {
       authorizeExport(user, document);
     }
+    const format = accept?.includes(ExportContentType.Docx)
+      ? FileOperationFormat.DOCX
+      : accept?.includes("text/html")
+        ? FileOperationFormat.HTMLZip
+        : accept?.includes("text/markdown")
+          ? FileOperationFormat.MarkdownZip
+          : accept?.includes(ExportContentType.TextBundle)
+            ? FileOperationFormat.TextBundleZip
+            : accept?.includes("application/pdf")
+              ? FileOperationFormat.PDF
+              : null;
+
+    ctx.state.exportMetadata = {
+      operation: "documents.export",
+      result: "allowed",
+      format: format ?? "text/markdown",
+      resourceId: document.id,
+      resourceType: "document",
+      authorizationMode: user.isAdmin ? "admin_direct" : "approval",
+      documentCount: 1,
+      targetIds: [document.id],
+      documentVersions: [
+        {
+          id: document.id,
+          revision: document.revisionCount,
+          updatedAt: document.updatedAt.toISOString(),
+        },
+      ],
+    };
     await recordAudit(
       identityFromContext(ctx)!,
-      {
-        operation: "documents.export",
-        result: "allowed",
-        targetIds: [document.id],
-      },
+      ctx.state.exportMetadata,
       true
     );
-
-    const format = accept?.includes("text/html")
-      ? FileOperationFormat.HTMLZip
-      : accept?.includes("text/markdown")
-        ? FileOperationFormat.MarkdownZip
-        : accept?.includes(ExportContentType.TextBundle)
-          ? FileOperationFormat.TextBundleZip
-          : accept?.includes("application/pdf")
-            ? FileOperationFormat.PDF
-            : null;
 
     if (format === FileOperationFormat.PDF) {
       throw IncorrectEditionError(
@@ -992,7 +1008,7 @@ router.post(
       );
     }
 
-    if (!user.isAdmin) {
+    if (!user.isAdmin || format === FileOperationFormat.DOCX) {
       const fileOperation = await FileOperation.createExport(ctx, {
         document,
         format: format ?? FileOperationFormat.MarkdownZip,
@@ -1144,7 +1160,7 @@ router.post(
           type: "attachment",
         })
       );
-      ctx.body = content;
+      ctx.body = Readable.from([content]);
       return;
     }
 

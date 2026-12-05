@@ -1,10 +1,12 @@
+import { InvalidRequestError } from "@server/errors";
+import { auditRows } from "@server/security/auditQuery";
 import Router from "@koa/router";
 import { Op, type WhereOptions, type WhereAttributeHashValue } from "sequelize";
 import { z } from "zod";
 import { AuthenticationType, UserRole } from "@shared/types";
 import auth from "@server/middlewares/authentication";
 import validate from "@server/middlewares/validate";
-import { Document, Event } from "@server/models";
+import { Document, Event, FileOperation, User } from "@server/models";
 import { authorize, can } from "@server/policies";
 import { presentPolicies } from "@server/presenters";
 import { identityFromContext, recordAudit } from "@server/security/audit";
@@ -37,6 +39,16 @@ const printSchema = BaseSchema.extend({
 });
 const listSchema = BaseSchema.extend({
   body: z.object({
+    id: z.uuid().optional(),
+    category: z.enum(["all", "export", "approval", "exceptions"]).optional(),
+    query: z.string().max(200).optional(),
+    format: z.string().max(100).optional(),
+    fileOperationId: z.uuid().optional(),
+    approvalId: z.uuid().optional(),
+    traceId: z.uuid().optional(),
+    authorizationMode: z.enum(["admin_direct", "approval"]).optional(),
+    resourceId: z.uuid().optional(),
+    manifestOffset: z.number().int().min(0).default(0),
     after: z.string().datetime().optional(),
     before: z.string().datetime().optional(),
     userId: z.string().uuid().optional(),
@@ -187,67 +199,197 @@ router.post(
   }
 );
 
+/** Query metadata with workspace isolation and server-side pagination. */
+async function queryAudit(
+  ctx: APIContext<z.infer<typeof listSchema>>,
+  detail = false
+) {
+  const input = ctx.input.body;
+  const user = ctx.state.auth.user;
+  const where: WhereOptions<Event> = {
+    name: "security.audit",
+    teamId: user.teamId,
+  };
+  const conditions: WhereOptions<Event>[] = [];
+  if (input.after && input.before && input.after > input.before) {
+    throw InvalidRequestError("开始时间不能晚于结束时间");
+  }
+  if (input.userId) {
+    where.actorId = input.userId;
+  }
+  if (input.after || input.before) {
+    where.createdAt = {
+      ...(input.after ? { [Op.gte]: new Date(input.after) } : {}),
+      ...(input.before ? { [Op.lte]: new Date(input.before) } : {}),
+    };
+  }
+  const data = Object.fromEntries(
+    [
+      "channel",
+      "operation",
+      "result",
+      "riskType",
+      "format",
+      "fileOperationId",
+      "approvalId",
+      "traceId",
+      "authorizationMode",
+      "resourceId",
+    ].flatMap((key) => {
+      const value = input[key as keyof typeof input];
+      return value ? [[key, value]] : [];
+    })
+  );
+  if (Object.keys(data).length) {
+    conditions.push({
+      data: { [Op.contains]: data } as WhereAttributeHashValue<Event["data"]>,
+    });
+  }
+  if (input.category === "export") {
+    conditions.push({
+      [Op.or]: [
+        "export.",
+        "documents.export",
+        "collections.export",
+        "fileOperations.redirect",
+      ].map((prefix) => ({ "data.operation": { [Op.like]: `${prefix}%` } })),
+    });
+  }
+  if (input.category === "approval") {
+    conditions.push({ "data.operation": { [Op.like]: "exportApproval.%" } });
+  }
+  if (input.category === "exceptions") {
+    conditions.push({
+      [Op.or]: [
+        { "data.result": { [Op.in]: ["denied", "failed"] } },
+        { "data.riskType": { [Op.ne]: null } },
+      ],
+    });
+  }
+  if (input.query) {
+    const people = await User.findAll({
+      where: {
+        teamId: user.teamId,
+        name: { [Op.iLike]: `%${input.query.replace(/[\\%_]/g, "\\$&")}%` },
+      },
+      attributes: ["id"],
+    });
+    const docs = await Document.withMembershipScope(user.id).findAll({
+      where: {
+        teamId: user.teamId,
+        title: { [Op.iLike]: `%${input.query.replace(/[\\%_]/g, "\\$&")}%` },
+      },
+      attributes: { exclude: ["content", "state", "text"] },
+    });
+    const ids = docs
+      .filter((doc) => can(user, "read", doc))
+      .map((doc) => doc.id);
+    conditions.push({
+      [Op.or]: [
+        { actorId: { [Op.in]: people.map((person) => person.id) } },
+        ...ids.map((id) => ({
+          data: {
+            [Op.contains]: { targetIds: [id] },
+          } as WhereAttributeHashValue<Event["data"]>,
+        })),
+        { "data.resourceId": { [Op.in]: ids } },
+      ],
+    });
+  }
+  let root: Event | null = null;
+  if (detail) {
+    if (!input.id) {
+      throw InvalidRequestError("缺少审计记录编号");
+    }
+    root = await Event.findOne({
+      where: { id: input.id, teamId: user.teamId, name: "security.audit" },
+      rejectOnEmpty: true,
+    });
+    const taskId = root.data?.fileOperationId;
+    const approvalId = root.data?.approvalId;
+    conditions.push({
+      [Op.or]: [
+        { id: root.id },
+        { "data.traceId": root.data?.traceId ?? "" },
+        ...(taskId ? [{ "data.fileOperationId": taskId }] : []),
+        ...(approvalId ? [{ "data.approvalId": approvalId }] : []),
+      ],
+    });
+  }
+  const queryWhere: WhereOptions<Event> = { [Op.and]: [where, ...conditions] };
+  const { rows, count } = await Event.findAndCountAll({
+    where: queryWhere,
+    order: [
+      ["createdAt", "DESC"],
+      ["id", "DESC"],
+    ],
+    offset: input.offset,
+    limit: input.limit,
+  });
+  const presented = await auditRows(rows, user);
+  if (!detail || !root) {
+    ctx.body = {
+      data: presented,
+      pagination: { total: count, offset: input.offset, limit: input.limit },
+    };
+    return;
+  }
+  const task = root.data?.fileOperationId
+    ? await FileOperation.findOne({
+        where: { id: root.data.fileOperationId, teamId: user.teamId },
+      })
+    : null;
+  const versionManifest: { id: string; revision: number; updatedAt: string }[] =
+    task?.options?.documentVersions ??
+    root.data?.documentVersions ??
+    rows.find((row) => row.data?.documentVersions)?.data?.documentVersions ??
+    [];
+  const ids: string[] = versionManifest.length
+    ? versionManifest.map((item) => item.id)
+    : (task?.options?.exportedDocumentIds ?? []);
+  const pageIds = ids.slice(input.manifestOffset, input.manifestOffset + 50);
+  const documents = await Document.withMembershipScope(user.id).findAll({
+    where: { id: pageIds, teamId: user.teamId },
+    attributes: { exclude: ["content", "state", "text"] },
+  });
+  const labels = new Map(
+    documents
+      .filter((doc) => can(user, "read", doc))
+      .map((doc) => [doc.id, { title: doc.title, url: doc.path }])
+  );
+  const manifest = pageIds.map((id) => ({
+    id,
+    ...versionManifest.find((item) => item.id === id),
+    ...(labels.get(id) ?? { title: "无权查看、已删除或历史未记录" }),
+  }));
+  ctx.body = {
+    data: {
+      events: presented,
+      task: task
+        ? {
+            id: task.id,
+            state: task.state,
+            format: task.format,
+            size: task.size,
+          }
+        : null,
+      manifest,
+      manifestTotal: ids.length,
+    },
+    pagination: { total: count, offset: input.offset, limit: input.limit },
+  };
+}
+
 router.post(
   "securityAudit.list",
   auth({ role: UserRole.Admin }),
   validate(listSchema),
-  async (ctx: APIContext<z.infer<typeof listSchema>>) => {
-    const {
-      after,
-      before,
-      userId,
-      channel,
-      operation,
-      result,
-      riskType,
-      offset,
-      limit,
-    } = ctx.input.body;
-    const where: WhereOptions<Event> = {
-      name: "security.audit",
-      teamId: ctx.state.auth.user.teamId,
-    };
-    if (userId) {
-      where.actorId = userId;
-    }
-    if (after || before) {
-      where.createdAt = {
-        ...(after ? { [Op.gte]: new Date(after) } : {}),
-        ...(before ? { [Op.lte]: new Date(before) } : {}),
-      };
-    }
-    const data = {
-      ...(channel ? { channel } : {}),
-      ...(operation ? { operation } : {}),
-      ...(result ? { result } : {}),
-      ...(riskType ? { riskType } : {}),
-    };
-    if (Object.keys(data).length) {
-      // Sequelize 的 JSONB contains 类型未覆盖对象值，数据库仍使用参数化 JSONB 条件。
-      where.data = {
-        [Op.contains]: data,
-      } as unknown as WhereAttributeHashValue<Event["data"]>;
-    }
-    const { rows, count } = await Event.findAndCountAll({
-      where,
-      order: [
-        ["createdAt", "DESC"],
-        ["id", "DESC"],
-      ],
-      offset,
-      limit,
-    });
-    ctx.body = {
-      data: rows.map((event) => ({
-        id: event.id,
-        time: event.createdAt,
-        userId: event.actorId,
-        ip: event.ip,
-        ...event.data,
-      })),
-      pagination: { total: count, offset, limit },
-    };
-  }
+  async (ctx: APIContext<z.infer<typeof listSchema>>) => queryAudit(ctx)
 );
-
+router.post(
+  "securityAudit.info",
+  auth({ role: UserRole.Admin }),
+  validate(listSchema),
+  async (ctx: APIContext<z.infer<typeof listSchema>>) => queryAudit(ctx, true)
+);
 export default router;

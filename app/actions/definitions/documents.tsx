@@ -753,6 +753,27 @@ export const downloadDocumentAsMarkdown = createAction({
   },
 });
 
+/** Export a single document as an editable Word file. */
+export const downloadDocumentAsWord = createAction({
+  name: () => "Word",
+  section: ActiveDocumentSection,
+  badge: fileExtensionHint(".docx"),
+  keywords: "word docx export download",
+  icon: <CodeIcon />,
+  iconInContextMenu: false,
+  visible: ({ activeDocumentId, stores }) =>
+    !!activeDocumentId && stores.policies.abilities(activeDocumentId).download,
+  perform: async ({ activeDocumentId, stores }) => {
+    if (!activeDocumentId) {
+      return;
+    }
+    await stores.documents.get(activeDocumentId)?.download({
+      contentType: ExportContentType.Docx,
+      includeChildDocuments: false,
+    });
+  },
+});
+
 export const downloadDocumentAsHTML = createAction({
   name: ({ t, isMenu }) => (isMenu ? t("HTML") : t("Download as HTML")),
   analyticsName: "Download document as HTML",
@@ -1256,6 +1277,7 @@ export const exportDocument = createActionWithChildren({
     ),
   children: [
     requestDocumentExport,
+    downloadDocumentAsWord,
     downloadDocumentAsMarkdown,
     downloadDocumentAsHTML,
     downloadDocumentAsTextBundle,

@@ -1,3 +1,5 @@
+import { exportContentType } from "@shared/utils/exportFile";
+import { exportAuditMetadata } from "@server/security/exportAuditMetadata";
 import { Readable } from "node:stream";
 import fs from "fs-extra";
 import { randomUUID } from "node:crypto";
@@ -70,6 +72,7 @@ export default abstract class ExportTask extends BaseTask<Props> {
       await recordAudit(
         identity,
         {
+          ...exportAuditMetadata(fileOperation),
           operation: "export.execute",
           result: "attempt",
           targetIds: [fileOperationId],
@@ -88,6 +91,7 @@ export default abstract class ExportTask extends BaseTask<Props> {
       await recordAudit(
         identity,
         {
+          ...exportAuditMetadata(fileOperation),
           operation: "export.execute",
           result: "allowed",
           targetIds: [fileOperationId],
@@ -116,7 +120,7 @@ export default abstract class ExportTask extends BaseTask<Props> {
       const url = await FileStorage.store({
         body: readStream,
         contentLength: stat.size,
-        contentType: "application/zip",
+        contentType: exportContentType(fileOperation.format),
         key: fileOperation.key,
         acl: "private",
       });
@@ -129,6 +133,7 @@ export default abstract class ExportTask extends BaseTask<Props> {
       await recordAudit(
         identity,
         {
+          ...exportAuditMetadata(fileOperation),
           operation: "export.execute",
           result: "complete",
           targetIds: [fileOperationId],
@@ -154,6 +159,7 @@ export default abstract class ExportTask extends BaseTask<Props> {
         "status" in error &&
         Number(error.status) < 500;
       await recordAudit(identity, {
+        ...exportAuditMetadata(fileOperation),
         operation: "export.execute",
         result: denied ? "denied" : "failed",
         targetIds: [fileOperationId],
@@ -212,8 +218,9 @@ export default abstract class ExportTask extends BaseTask<Props> {
       }
 
       if (
-        fileOperation.options?.approvalId &&
-        !fileOperation.options.includeChildDocuments
+        (fileOperation.options?.approvalId ||
+          fileOperation.format === "docx") &&
+        !fileOperation.options?.includeChildDocuments
       ) {
         documentStructure.children = [];
       }

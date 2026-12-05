@@ -18,7 +18,7 @@ import type {
 import {
   type DocumentPreference,
   type DocumentPreferences,
-  type ExportContentType,
+  ExportContentType,
   FileOperationFormat,
   NavigationNodeType,
   NotificationEventType,
@@ -790,7 +790,9 @@ export default class Document extends ArchivableModel implements Searchable {
         includeChildDocuments,
       },
       {
-        ...(includeChildDocuments ? {} : { download: true }),
+        ...(includeChildDocuments || contentType === ExportContentType.Docx
+          ? {}
+          : { download: true }),
         headers: {
           accept: contentType,
         },

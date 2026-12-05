@@ -1,0 +1,7 @@
+ARG BASE_IMAGE=outline-docx-base:20261204
+FROM ${BASE_IMAGE}
+ARG SOURCE_REVISION
+ENV SOURCE_COMMIT=1.13.0-ruima.docx-audit.1
+LABEL org.opencontainers.image.revision=${SOURCE_REVISION} org.opencontainers.image.version="1.13.0-ruima.docx-audit.1"
+COPY --chown=nodejs:nodejs build /opt/outline/build
+COPY --chown=nodejs:nodejs server /opt/outline/server

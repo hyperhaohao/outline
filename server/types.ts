@@ -15,6 +15,7 @@ import type {
   UnfurlResponse,
 } from "@shared/types";
 import type { BaseSchema } from "@server/routes/api/schema";
+import type { AuditOperation } from "./security/audit";
 import type { AccountProvisionerResult } from "./commands/accountProvisioner";
 import type { OAuthIntent, OAuthState } from "./utils/oauthState";
 import type {
@@ -79,6 +80,7 @@ export type AppState = {
   auditClientId?: string;
   auditReason?: string;
   exportAttempt?: boolean;
+  exportMetadata?: AuditOperation;
   auth: Authentication | Record<string, never>;
   transaction: Transaction;
   pagination: Pagination;

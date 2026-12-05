@@ -54,6 +54,7 @@ const FileOperationListItem = ({ fileOperation }: Props) => {
   };
 
   const formatMapping: Record<FileOperationFormat, string> = {
+    [FileOperationFormat.DOCX]: "Word",
     [FileOperationFormat.JSON]: "JSON",
     [FileOperationFormat.Notion]: "Notion",
     [FileOperationFormat.MarkdownZip]: "Markdown",
