@@ -1,7 +1,7 @@
 # 基于已验证的官方运行镜像，替换前后端构建产物，保留相同锁定运行依赖。
 FROM outlinewiki/outline@sha256:d3b1499bcc0de9522cda85f0d9d884bc5ee79e77a83bdb3fd012620a60810d43
 ARG SOURCE_REVISION
-LABEL org.opencontainers.image.version="1.13.0-ruima.1" \
+LABEL org.opencontainers.image.version="1.13.0-ruima.sharing-download-login.2" \
       org.opencontainers.image.revision="${SOURCE_REVISION}" \
       org.opencontainers.image.title="Outline Ruima" \
       org.opencontainers.image.description="Unified export authorization, print protection, identity watermark and security auditing"
