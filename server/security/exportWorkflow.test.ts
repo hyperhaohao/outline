@@ -302,6 +302,21 @@ describe("Word export and queryable audit workflow", () => {
         3
       );
     });
+    const audit = await server.post("/api/securityAudit.list", admin, {
+      body: { fileOperationId: operation.id },
+    });
+    expect(audit.status).toBe(200);
+    const entries = (await audit.json()).data;
+    const starts = entries.filter(
+      (entry: { operation: string; result: string }) =>
+        entry.operation === "export.download" && entry.result === "allowed"
+    );
+    expect(starts).toHaveLength(3);
+    expect(
+      starts.every(
+        (entry: { transferConfirmed: boolean }) => entry.transferConfirmed
+      )
+    ).toBe(true);
   });
 
   it("ordinary users cannot inspect audit metadata or another applicant's history", async () => {

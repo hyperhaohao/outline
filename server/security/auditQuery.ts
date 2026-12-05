@@ -1,4 +1,5 @@
 import { Document, Collection, Event, User } from "@server/models";
+import { Op } from "sequelize";
 import { can } from "@server/policies";
 
 /** Resolve labels in batches without granting access to audited documents. */
@@ -12,8 +13,8 @@ export async function auditRows(events: Event[], viewer: User) {
           name: "security.audit",
           teamId: viewer.teamId,
           "data.operation": "export.download",
-          "data.transferId": transferIds,
-          "data.result": ["complete", "failed"],
+          "data.transferId": { [Op.in]: transferIds },
+          "data.result": { [Op.in]: ["complete", "failed"] },
         },
         attributes: ["data"],
       })
