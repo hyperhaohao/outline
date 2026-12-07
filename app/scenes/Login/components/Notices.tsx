@@ -5,6 +5,8 @@ import useQuery from "~/hooks/useQuery";
 
 function Message({ notice }: { notice: string }) {
   switch (notice) {
+    case "download_login":
+      return <Trans>Please sign in to continue downloading.</Trans>;
     case "invalid-code":
       return (
         <Trans>Sorry, the code you entered is invalid or has expired.</Trans>

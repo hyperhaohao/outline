@@ -30,10 +30,9 @@ function Download() {
     setBusy(true);
     setMessage("正在核验下载权限…");
     try {
-      await client.post(
-        kind === "attachment" ? "/attachments.info" : "/fileOperations.info",
-        { id }
-      );
+      if (kind === "file-operation") {
+        await client.post("/fileOperations.info", { id });
+      }
       setMessage("已请求下载。如浏览器未开始下载，可再次点击下方按钮。");
       window.location.assign(downloadApiPath(kind, id));
     } catch (error) {
@@ -50,12 +49,19 @@ function Download() {
   }, [kind, id, valid, busy]);
   useEffect(() => {
     const key = `${auth.user?.id}:${kind}:${id}`;
-    if (auth.authenticated && valid && !denied && startedFor.current !== key) {
+    if (
+      auth.authenticated &&
+      !auth.isFetching &&
+      valid &&
+      !denied &&
+      startedFor.current !== key
+    ) {
       startedFor.current = key;
       void handleDownload();
     }
   }, [
     auth.authenticated,
+    auth.isFetching,
     auth.user?.id,
     kind,
     id,
@@ -65,7 +71,7 @@ function Download() {
   ]);
   const handleLogin = () => {
     setPostLoginPath(location.pathname, { tabOnly: false });
-    window.location.assign("/?notice=download_login");
+    window.location.assign("/");
   };
   return (
     <Container>
