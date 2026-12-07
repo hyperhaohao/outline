@@ -1,5 +1,7 @@
 import { createRoot, type Root } from "react-dom/client";
 import { act } from "react";
+import { toast } from "sonner";
+import type * as Sonner from "sonner";
 import { ThemeProvider } from "styled-components";
 import { light } from "@shared/styles/theme";
 import { UserRole } from "@shared/types";
@@ -9,6 +11,13 @@ import securityStore from "~/stores/DocumentSecurityStore";
 import DocumentSecurity from "./DocumentSecurity";
 
 vi.mock("~/hooks/useStores", () => ({ default: () => stores }));
+vi.mock("sonner", async (importOriginal) => {
+  const actual = await importOriginal<typeof Sonner>();
+  return {
+    ...actual,
+    toast: Object.assign(vi.fn(), actual.toast, { warning: vi.fn() }),
+  };
+});
 
 /** 模拟服务器权限刷新，验证水印不污染正文且分屏打印状态能够恢复。 */
 describe("工作区水印与动态打印保护", () => {
@@ -16,17 +25,20 @@ describe("工作区水印与动态打印保护", () => {
   let root: Root;
   const blocked = () =>
     document.documentElement.hasAttribute("data-outline-print-blocked");
-  const mount = (ids: string[]) =>
+  const watermark = () =>
+    document.querySelector<HTMLElement>(".outline-identity-watermark")!;
+  const mount = (ids: string[], shareId?: string) =>
     root.render(
       <ThemeProvider theme={light}>
         {ids.map((id) => (
-          <DocumentSecurity key={id} documentId={id} />
+          <DocumentSecurity key={id} documentId={id} shareId={shareId} />
         ))}
       </ThemeProvider>
     );
 
   beforeEach(() => {
     vi.useFakeTimers();
+    vi.mocked(toast.warning).mockReset();
     container = document.createElement("div");
     container.textContent = "正文保持不变";
     document.body.append(container);
@@ -133,6 +145,73 @@ describe("工作区水印与动态打印保护", () => {
     const tile = document.querySelector(".outline-dingtalk-watermark");
     expect(tile?.textContent).toBe("钉钉 UnionID：" + unionId);
     expect(container.textContent).not.toContain(unionId);
+  });
+
+  it("补回被移除的整层、单块和文字，并合并连续提示", async () => {
+    await act(async () => mount(["allowed-doc"]));
+    const original = watermark().textContent;
+    for (const remove of [
+      () => watermark().remove(),
+      () => watermark().firstElementChild!.remove(),
+      () => (watermark().querySelector("span")!.textContent = ""),
+      () => watermark().querySelector("span")!.firstChild!.remove(),
+    ]) {
+      await act(async () => remove());
+      expect(watermark()?.textContent).toBe(original);
+      expect(document.querySelectorAll(".outline-identity-watermark")).toHaveLength(
+        1
+      );
+    }
+    expect(toast.warning).toHaveBeenCalledTimes(1);
+    expect(toast.warning).toHaveBeenCalledWith(
+      "检测到页面水印被移除，已自动恢复",
+      expect.objectContaining({ duration: 5000 })
+    );
+    await act(async () => vi.advanceTimersByTime(5000));
+    await act(async () => watermark().remove());
+    expect(toast.warning).toHaveBeenCalledTimes(2);
+  });
+
+  it("正常刷新、切换分屏所有者与卸载时不提示，也不还原旧身份", async () => {
+    await act(async () => mount(["allowed-doc", "blocked-doc"]));
+    await act(async () => vi.advanceTimersByTime(60000));
+    await act(async () => mount(["blocked-doc"]));
+    expect(watermark().textContent).toContain("blocked-doc-trace");
+    expect(watermark().textContent).not.toContain("allowed-doc-trace");
+    await act(async () => mount([]));
+    expect(watermark()).toBeNull();
+    expect(toast.warning).not.toHaveBeenCalled();
+  });
+
+  it("匿名公开页恢复匿名水印，不沿用登录工作区的身份", async () => {
+    await act(async () => mount(["allowed-doc"]));
+    await act(async () => {
+      stores.auth.currentUserId = null;
+      mount(["shared-doc"], "public-share");
+    });
+    await act(async () => watermark().remove());
+    expect(watermark()?.textContent).toContain("公开分享 · 瑞玛知识库");
+    expect(watermark()?.textContent).toContain("匿名只读访问");
+    expect(watermark()?.textContent).not.toContain("qa@example.test");
+  });
+
+  it("在 MutationObserver 回调之前进入打印预览时同步恢复", async () => {
+    await act(async () => mount(["allowed-doc"]));
+    act(() => {
+      watermark().remove();
+      window.dispatchEvent(new Event("beforeprint"));
+      expect(watermark()).not.toBeNull();
+      expect(blocked()).toBe(false);
+      window.dispatchEvent(new Event("afterprint"));
+    });
+    await act(async () => mount(["blocked-doc"]));
+    act(() => {
+      watermark().remove();
+      window.dispatchEvent(new Event("beforeprint"));
+      expect(watermark()).not.toBeNull();
+      expect(blocked()).toBe(true);
+      window.dispatchEvent(new Event("afterprint"));
+    });
   });
 
   it("没有钉钉绑定或响应属于旧用户时不显示猜测身份", async () => {

@@ -1,7 +1,8 @@
 import { observer } from "mobx-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import styled, { createGlobalStyle } from "styled-components";
+import { toast } from "sonner";
+import styled, { createGlobalStyle, useTheme } from "styled-components";
 import { s } from "@shared/styles";
 import { TeamPreference } from "@shared/types";
 import useStores from "~/hooks/useStores";
@@ -208,66 +209,150 @@ function DocumentSecurity({
         此账号无权打印当前页面中的文档。
       </PrintDenied>
       {securityStore.isOwner(token.current) && (
-        <Watermark className="outline-identity-watermark" aria-hidden="true">
-          {Array.from({ length: tileCount }, (_, index) => (
-            <Tile key={index}>
-              <span>{label}</span>
-              {currentContext?.dingTalkUnionId && (
-                <span className="outline-dingtalk-watermark">
-                  钉钉 UnionID：{currentContext.dingTalkUnionId}
-                </span>
-              )}
-              <span>{stamp} 北京时间</span>
-              <span>
-                {user
-                  ? securityStore.traces || "访问审计暂不可用"
-                  : "匿名只读访问"}
-              </span>
-            </Tile>
-          ))}
-        </Watermark>
+        <WatermarkLayer
+          label={label}
+          dingTalkUnionId={user ? currentContext?.dingTalkUnionId : undefined}
+          stamp={stamp}
+          trace={
+            user ? securityStore.traces || "访问审计暂不可用" : "匿名只读访问"
+          }
+          tileCount={tileCount}
+        />
       )}
     </>,
     document.body
   );
 }
 
-const Watermark = styled.div`
-  position: fixed;
-  inset: 0;
-  z-index: 2147483000;
-  pointer-events: none;
-  user-select: none;
-  overflow: hidden;
-  display: grid;
-  grid-template-columns: repeat(
-    auto-fill,
-    minmax(${WATERMARK_COLUMN_WIDTH}px, 1fr)
-  );
-  grid-auto-rows: ${WATERMARK_ROW_HEIGHT}px;
-  color: ${s("text")};
-  opacity: 0.085;
-  @media print {
-    color: #555;
-    opacity: 0.18;
-    print-color-adjust: exact;
-    -webkit-print-color-adjust: exact;
+/** Owns the overlay DOM so removing it externally cannot break React reconciliation. */
+function WatermarkLayer({
+  label,
+  dingTalkUnionId,
+  stamp,
+  trace,
+  tileCount,
+}: {
+  label: string;
+  dingTalkUnionId?: string;
+  stamp: string;
+  trace: string;
+  tileCount: number;
+}) {
+  const theme = useTheme();
+  const lastWarningAt = useRef(-Infinity);
+
+  useLayoutEffect(() => {
+    const body = document.body;
+    const layer = document.createElement("div");
+    layer.className = "outline-identity-watermark";
+    layer.setAttribute("aria-hidden", "true");
+    layer.style.pointerEvents = "none";
+
+    const tile = document.createElement("div");
+    const identity = document.createElement("span");
+    identity.textContent = label;
+    tile.append(identity);
+    if (dingTalkUnionId) {
+      const unionId = document.createElement("span");
+      unionId.className = "outline-dingtalk-watermark";
+      unionId.textContent = `钉钉 UnionID：${dingTalkUnionId}`;
+      tile.append(unionId);
+    }
+    const time = document.createElement("span");
+    time.textContent = `${stamp} 北京时间`;
+    const accessTrace = document.createElement("span");
+    accessTrace.textContent = trace;
+    tile.append(time, accessTrace);
+
+    const draw = () => {
+      const tiles = document.createDocumentFragment();
+      for (let index = 0; index < tileCount; index++) {
+        tiles.append(tile.cloneNode(true));
+      }
+      layer.replaceChildren(tiles);
+      if (layer.parentNode !== body) {
+        body.append(layer);
+      }
+    };
+    const restore = (records: MutationRecord[]) => {
+      if (
+        layer.parentNode === body &&
+        records.every((record) => record.target === body)
+      ) {
+        return;
+      }
+
+      draw();
+      observer.takeRecords();
+      const now = Date.now();
+      if (now - lastWarningAt.current >= 5000) {
+        lastWarningAt.current = now;
+        toast.warning("检测到页面水印被移除，已自动恢复", {
+          id: "document-watermark-restored",
+          duration: 5000,
+        });
+      }
+    };
+    const observer = new MutationObserver(restore);
+    draw();
+    observer.observe(body, { childList: true });
+    observer.observe(layer, {
+      childList: true,
+      subtree: true,
+      characterData: true,
+    });
+
+    // Browser print can start before the observer callback has delivered its records.
+    const beforePrint = () => restore(observer.takeRecords());
+    window.addEventListener("beforeprint", beforePrint, true);
+    return () => {
+      window.removeEventListener("beforeprint", beforePrint, true);
+      observer.disconnect();
+      layer.remove();
+    };
+  }, [label, dingTalkUnionId, stamp, trace, tileCount]);
+
+  return <WatermarkStyles theme={theme} />;
+}
+
+const WatermarkStyles = createGlobalStyle`
+  .outline-identity-watermark {
+    position: fixed;
+    inset: 0;
+    z-index: 2147483000;
+    user-select: none;
+    overflow: hidden;
+    display: grid;
+    grid-template-columns: repeat(
+      auto-fill,
+      minmax(${WATERMARK_COLUMN_WIDTH}px, 1fr)
+    );
+    grid-auto-rows: ${WATERMARK_ROW_HEIGHT}px;
+    color: ${s("text")};
+    opacity: 0.085;
+    @media print {
+      color: #555;
+      opacity: 0.18;
+      print-color-adjust: exact;
+      -webkit-print-color-adjust: exact;
+    }
   }
-`;
-const Tile = styled.div`
-  transform: rotate(-24deg);
-  font-size: 12px;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  align-items: center;
-  gap: 5px;
-  overflow-wrap: anywhere;
-  padding: 16px 32px;
-  span {
-    max-width: 100%;
-    white-space: normal;
-    word-break: break-all;
+
+  .outline-identity-watermark > div {
+    transform: rotate(-24deg);
+    font-size: 12px;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+    gap: 5px;
+    overflow-wrap: anywhere;
+    padding: 16px 32px;
+    span {
+      max-width: 100%;
+      white-space: normal;
+      word-break: break-all;
+    }
   }
 `;
 const PrintDenied = styled.div`
