@@ -1,5 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { Readable, Transform } from "node:stream";
+import sanitizeFilename from "sanitize-filename";
+import { FileOperationFormat } from "@shared/types";
 import { exportContentType, exportFilename } from "@shared/utils/exportFile";
 import { identityFromContext, recordAudit } from "./audit";
 import { exportAuditMetadata } from "./exportAuditMetadata";
@@ -9,13 +11,38 @@ import {
   InvalidRequestError,
   NotFoundError,
 } from "@server/errors";
-import type { FileOperation } from "@server/models";
+import { Document, type FileOperation } from "@server/models";
 import FileStorage from "@server/storage/files";
 import { sequelize } from "@server/storage/database";
 import {
   authorizeApprovalCredential,
   validateApprovedFileOperation,
 } from "./exportApprovalAuthorization";
+
+/** Resolves the suggested filename for an authorized export. */
+async function getDownloadFilename(operation: FileOperation): Promise<string> {
+  const fallback = exportFilename(operation.format);
+  if (operation.format !== FileOperationFormat.DOCX || !operation.documentId) {
+    return fallback;
+  }
+
+  const document = await Document.unscoped().findOne({
+    where: { id: operation.documentId, teamId: operation.teamId },
+    attributes: ["title"],
+  });
+  const title = sanitizeFilename(
+    (document?.title ?? "").trim().replace(/\.docx$/i, ""),
+    { replacement: "_" }
+  );
+  if (!title) {
+    return fallback;
+  }
+
+  // Reserve five bytes for ".docx" and keep multibyte characters intact.
+  const stem = Buffer.alloc(250);
+  const { written } = new TextEncoder().encodeInto(title, stem);
+  return `${stem.toString("utf8", 0, written)}.docx`;
+}
 
 /** 单次下载会话绑定当前账号及文件，在十分钟内允许Range重试，不生成匿名签名URL。 */
 export async function sendApprovedDownload(
@@ -73,6 +100,7 @@ export async function sendApprovedDownload(
     ctx.status = 206;
     ctx.set("Content-Range", `bytes ${start}-${end}/${operation.size}`);
   }
+  const filename = await getDownloadFilename(operation);
   const stream = await FileStorage.getFileStream(
     operation.key,
     range ? { start, end } : undefined
@@ -84,7 +112,7 @@ export async function sendApprovedDownload(
   ctx.set("Accept-Ranges", "bytes");
   ctx.set("Content-Length", String(end - start + 1));
   ctx.type = exportContentType(operation.format);
-  ctx.attachment(exportFilename(operation.format));
+  ctx.attachment(filename);
   const identity = identityFromContext(ctx)!;
   const metadata = {
     ...exportAuditMetadata(operation),
